@@ -1,11 +1,51 @@
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
-// https://vite.dev/config/
 export default defineConfig({
   devtools: {
-    // Remove this `apply` property to enable devtools for build as well
-    apply: 'serve',
+    apply: "serve",
   },
-  plugins: [react()],
-})
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: [
+        "favicon.svg",
+        "logo.png",
+        "pwa-192x192.png",
+        "pwa-512x512.png",
+      ],
+      manifest: {
+        name: "Tata Cell POS & Pembukuan Konter",
+        short_name: "Tata Cell POS",
+        description:
+          "Aplikasi Kasir & Pembukuan Konter Offline-First dengan Sinkronisasi Google Sheets",
+        lang: "id",
+        theme_color: "#7c3aed",
+        background_color: "#faf8ff",
+        display: "standalone",
+        orientation: "portrait-primary",
+        start_url: "/",
+        icons: [
+          {
+            src: "/pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any maskable",
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        cleanupOutdatedCaches: true,
+      },
+    }),
+  ],
+});
