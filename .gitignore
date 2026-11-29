@@ -39,3 +39,8 @@ Thumbs.db
 
 # Temporary Files
 *.sw?
+
+# Secrets & Local Graph Cache
+.env
+.env.local
+graphify-out/

@@ -7,7 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{js,jsx,json,css}": [
+      "prettier --write"
+    ]
   },
   "dependencies": {
     "dexie": "^4.4.7",
@@ -24,8 +30,12 @@
     "@vitejs/devtools-vite": "^0.8.3",
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.7.1",
+    "eslint-config-prettier": "^10.1.9",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
     "oxlint": "^1.94.0",
     "postcss": "^8.5.34",
+    "prettier": "^3.10.1",
     "tailwindcss": "^3.4.19",
     "vite": "^8.4.0"
   }
