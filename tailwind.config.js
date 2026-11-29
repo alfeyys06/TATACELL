@@ -4,14 +4,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: [
-          '"IBM Plex Sans"',
-          "system-ui",
-          "-apple-system",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
+        sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
       },
       keyframes: {
         fadeIn: {

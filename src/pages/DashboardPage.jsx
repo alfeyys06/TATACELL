@@ -218,7 +218,7 @@ export function DashboardPage() {
               <p className="text-[11px] font-medium text-slate-500">
                 Transaksi
               </p>
-              <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums">
+              <p className="text-sm sm:text-base font-bold text-slate-800 font-mono tabular-nums">
                 {todayStats.count} trx
               </p>
             </div>
@@ -226,7 +226,7 @@ export function DashboardPage() {
               <p className="text-[11px] font-medium text-slate-500">
                 Omzet Hari Ini
               </p>
-              <p className="text-sm sm:text-base font-bold text-violet-700 tabular-nums">
+              <p className="text-sm sm:text-base font-bold text-violet-700 font-mono tabular-nums">
                 {formatRupiah(todayStats.omzet)}
               </p>
             </div>
@@ -234,7 +234,7 @@ export function DashboardPage() {
               <p className="text-[11px] font-medium text-slate-500">
                 Fee Hari Ini
               </p>
-              <p className="text-sm sm:text-base font-bold text-emerald-600 tabular-nums">
+              <p className="text-sm sm:text-base font-bold text-emerald-600 font-mono tabular-nums">
                 +{formatRupiah(todayStats.fee)}
               </p>
             </div>
@@ -343,7 +343,7 @@ export function DashboardPage() {
               <span className="font-semibold text-violet-900">
                 Sub-Total Filter ({filterSubtotal.count} transaksi)
               </span>
-              <div className="flex items-center gap-4 tabular-nums">
+              <div className="flex items-center gap-4 font-mono tabular-nums">
                 <span className="text-violet-700 font-bold">
                   Omzet: {formatRupiah(filterSubtotal.omzet)}
                 </span>
@@ -421,10 +421,10 @@ export function DashboardPage() {
                           </p>
                         )}
                       </td>
-                      <td className="py-3 pr-4 whitespace-nowrap text-right font-semibold text-slate-800 tabular-nums">
+                      <td className="py-3 pr-4 whitespace-nowrap text-right font-semibold text-slate-800 font-mono tabular-nums">
                         {formatRupiah(t.NOMINAL_PRODUK)}
                       </td>
-                      <td className="py-3 pr-4 whitespace-nowrap text-right font-semibold text-emerald-600 tabular-nums">
+                      <td className="py-3 pr-4 whitespace-nowrap text-right font-semibold text-emerald-600 font-mono tabular-nums">
                         +{formatRupiah(t.TOTAL_FEE)}
                       </td>
                       <td className="py-3 pr-4 whitespace-nowrap">

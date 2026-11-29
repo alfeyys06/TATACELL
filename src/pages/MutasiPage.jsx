@@ -296,10 +296,10 @@ export function MutasiPage() {
                 value={nominal}
                 onChange={(e) => setNominal(e.target.value)}
                 placeholder="500000"
-                className="glass-input tabular-nums"
+                className="glass-input font-mono tabular-nums"
               />
               {Number(nominal) > 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-violet-700 tabular-nums">
+                <p className="mt-1 text-[11px] font-semibold text-violet-700 font-mono tabular-nums">
                   = {formatRupiah(Number(nominal))}
                 </p>
               )}
@@ -381,7 +381,7 @@ export function MutasiPage() {
               <span className="font-semibold text-violet-900">
                 Sub-Total Filter ({filterSummary.count} mutasi)
               </span>
-              <div className="flex items-center gap-4 tabular-nums">
+              <div className="flex items-center gap-4 font-mono tabular-nums">
                 <span className="text-emerald-700 font-bold">
                   Masuk: +{formatRupiah(filterSummary.masuk)}
                 </span>
@@ -439,7 +439,7 @@ export function MutasiPage() {
                         {m.KETERANGAN || "-"}
                       </td>
                       <td
-                        className={`py-3 pr-4 whitespace-nowrap text-right font-bold tabular-nums ${
+                        className={`py-3 pr-4 whitespace-nowrap text-right font-bold font-mono tabular-nums ${
                           val >= 0 ? "text-emerald-600" : "text-rose-600"
                         }`}
                       >

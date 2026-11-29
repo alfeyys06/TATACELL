@@ -41,7 +41,7 @@ export function KpiCard({
           {isLoading ? (
             <div className="skeleton h-7 w-32 mt-2" />
           ) : (
-            <p className="mt-1.5 text-xl sm:text-2xl font-bold text-slate-800 tabular-nums truncate">
+            <p className="mt-1.5 text-xl sm:text-2xl font-bold font-mono text-slate-800 tabular-nums truncate">
               {value}
             </p>
           )}

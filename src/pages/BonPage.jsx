@@ -326,7 +326,7 @@ export function BonPage() {
                   <div className="mt-4">
                     <div className="flex items-center justify-between text-xs mb-1.5">
                       <span className="text-slate-500">Progress Pelunasan</span>
-                      <span className="font-bold text-slate-700 tabular-nums">
+                      <span className="font-bold text-slate-700 font-mono tabular-nums">
                         {pct}%
                       </span>
                     </div>
@@ -345,19 +345,19 @@ export function BonPage() {
                   <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
                     <div>
                       <span className="text-slate-400">Tagihan</span>
-                      <p className="font-semibold text-slate-700 tabular-nums">
+                      <p className="font-semibold text-slate-700 font-mono tabular-nums">
                         {formatRupiah(tagihan)}
                       </p>
                     </div>
                     <div>
                       <span className="text-slate-400">Dibayar</span>
-                      <p className="font-semibold text-emerald-700 tabular-nums">
+                      <p className="font-semibold text-emerald-700 font-mono tabular-nums">
                         {formatRupiah(dibayar)}
                       </p>
                     </div>
                     <div>
                       <span className="text-slate-400">Sisa</span>
-                      <p className="font-bold text-rose-600 tabular-nums">
+                      <p className="font-bold text-rose-600 font-mono tabular-nums">
                         {formatRupiah(sisa)}
                       </p>
                     </div>
@@ -429,7 +429,7 @@ export function BonPage() {
 
             <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3.5 mb-4 text-sm flex items-center justify-between">
               <span className="text-amber-900 font-medium">Sisa Tagihan</span>
-              <span className="font-bold text-rose-600 tabular-nums">
+              <span className="font-bold text-rose-600 font-mono tabular-nums">
                 {formatRupiah(sisaSelected)}
               </span>
             </div>
@@ -474,7 +474,7 @@ export function BonPage() {
                           setNominalBayar(String(sc.val));
                           setPayError("");
                         }}
-                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-violet-50 border border-violet-200 text-violet-700 hover:bg-violet-100 cursor-pointer tabular-nums"
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-violet-50 border border-violet-200 text-violet-700 hover:bg-violet-100 cursor-pointer font-mono tabular-nums"
                       >
                         {sc.label}
                       </button>
@@ -491,7 +491,7 @@ export function BonPage() {
                     setNominalBayar(e.target.value);
                     setPayError("");
                   }}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {payError && (
                   <p className="mt-1 text-xs text-rose-600">{payError}</p>
@@ -692,7 +692,7 @@ export function BonPage() {
                   value={bonTagihan}
                   onChange={(e) => setBonTagihan(e.target.value)}
                   placeholder="50000"
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {addErrors.bonTagihan && (
                   <p className="mt-1 text-xs text-rose-600">
@@ -714,7 +714,7 @@ export function BonPage() {
                   min="0"
                   value={bonDp}
                   onChange={(e) => setBonDp(e.target.value)}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {addErrors.bonDp && (
                   <p className="mt-1 text-xs text-rose-600">
@@ -764,7 +764,7 @@ export function BonPage() {
             <div className="rounded-xl bg-violet-950/[0.04] border border-violet-200/80 p-3.5 flex items-center justify-between text-sm">
               <div>
                 <span className="text-xs text-slate-500">Sisa Tagihan</span>
-                <p className="font-bold text-rose-600 tabular-nums">
+                <p className="font-bold text-rose-600 font-mono tabular-nums">
                   {formatRupiah(previewSisaBon)}
                 </p>
               </div>

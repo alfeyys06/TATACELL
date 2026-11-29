@@ -269,7 +269,7 @@ export function TransaksiPage() {
                   step="1"
                   value={jamTrx}
                   onChange={(e) => setJamTrx(e.target.value)}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
               </div>
             </div>
@@ -486,7 +486,7 @@ export function TransaksiPage() {
                   key={preset.value}
                   type="button"
                   onClick={() => setNominalProduk(String(preset.value))}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer tabular-nums transition-colors ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer font-mono tabular-nums transition-colors ${
                     numNominal === preset.value
                       ? "bg-violet-600 text-white border-violet-600"
                       : "bg-white/80 border-violet-200/80 text-slate-700 hover:bg-violet-50 hover:border-violet-300"
@@ -512,10 +512,10 @@ export function TransaksiPage() {
                   value={nominalProduk}
                   onChange={(e) => setNominalProduk(e.target.value)}
                   placeholder="50000"
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {numNominal > 0 && (
-                  <p className="mt-1 text-[11px] font-semibold text-violet-700 tabular-nums">
+                  <p className="mt-1 text-[11px] font-semibold text-violet-700 font-mono tabular-nums">
                     = {formatRupiah(numNominal)}
                   </p>
                 )}
@@ -539,7 +539,7 @@ export function TransaksiPage() {
                   min="0"
                   value={feeCash}
                   onChange={(e) => setFeeCash(e.target.value)}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {errors.feeCash && (
                   <p className="mt-1 text-xs text-rose-600">{errors.feeCash}</p>
@@ -559,7 +559,7 @@ export function TransaksiPage() {
                   min="0"
                   value={feeSaldo}
                   onChange={(e) => setFeeSaldo(e.target.value)}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 {errors.feeSaldo && (
                   <p className="mt-1 text-xs text-rose-600">
@@ -586,7 +586,7 @@ export function TransaksiPage() {
                   value={customCash}
                   onChange={(e) => setCustomCash(e.target.value)}
                   placeholder="Contoh: 52000 atau -50000"
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
               </div>
               <div>
@@ -602,7 +602,7 @@ export function TransaksiPage() {
                   value={customSaldo}
                   onChange={(e) => setCustomSaldo(e.target.value)}
                   placeholder="Contoh: -50000 atau 50000"
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
               </div>
             </div>
@@ -669,7 +669,7 @@ export function TransaksiPage() {
                   value={nominalTagihan}
                   onChange={(e) => setNominalTagihan(e.target.value)}
                   placeholder={String(defaultTagihan || 0)}
-                  className="glass-input tabular-nums"
+                  className="glass-input font-mono tabular-nums"
                 />
                 <p className="mt-1 text-[11px] text-amber-800">
                   Default: {formatRupiah(defaultTagihan)} • Tanggal Bon:{" "}
@@ -709,7 +709,7 @@ export function TransaksiPage() {
               <div className="flex items-center justify-between sm:block">
                 <span className="text-slate-500 text-xs">Mutasi Cash Laci</span>
                 <p
-                  className={`font-bold tabular-nums ${computedFlow.cash >= 0 ? "text-emerald-700" : "text-rose-600"}`}
+                  className={`font-bold font-mono tabular-nums ${computedFlow.cash >= 0 ? "text-emerald-700" : "text-rose-600"}`}
                 >
                   {computedFlow.cash > 0 ? "+" : ""}
                   {formatRupiah(computedFlow.cash)}
@@ -720,7 +720,7 @@ export function TransaksiPage() {
                   Mutasi Saldo ({namaSumber})
                 </span>
                 <p
-                  className={`font-bold tabular-nums ${computedFlow.saldo >= 0 ? "text-emerald-700" : "text-rose-600"}`}
+                  className={`font-bold font-mono tabular-nums ${computedFlow.saldo >= 0 ? "text-emerald-700" : "text-rose-600"}`}
                 >
                   {computedFlow.saldo > 0 ? "+" : ""}
                   {formatRupiah(computedFlow.saldo)}
@@ -728,7 +728,7 @@ export function TransaksiPage() {
               </div>
               <div className="flex items-center justify-between sm:block">
                 <span className="text-slate-500 text-xs">Total Fee Toko</span>
-                <p className="font-bold text-emerald-700 tabular-nums">
+                <p className="font-bold text-emerald-700 font-mono tabular-nums">
                   +{formatRupiah(totalFee)}
                 </p>
               </div>

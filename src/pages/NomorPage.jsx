@@ -204,7 +204,7 @@ export function NomorPage() {
                       {item.JENIS_NOMOR}
                     </span>
                   </div>
-                  <p className="text-base font-mono font-bold text-violet-700 mt-1.5 select-all break-all">
+                  <p className="text-base font-mono tabular-nums font-bold text-violet-700 mt-1.5 select-all break-all">
                     {item.NOMOR_TUJUAN}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
@@ -353,7 +353,7 @@ export function NomorPage() {
                 value={nomorTujuan}
                 onChange={(e) => setNomorTujuan(e.target.value)}
                 placeholder="0812xxxx / 514020407522"
-                className="glass-input font-mono"
+                className="glass-input font-mono tabular-nums"
               />
               {errors.nomorTujuan && (
                 <p className="mt-1 text-xs text-rose-600">
