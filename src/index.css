@@ -26,27 +26,27 @@
 
 @layer components {
   .glass-card {
-    @apply bg-white/70 backdrop-blur-xl border border-violet-100/80 shadow-[0_8px_30px_rgb(124,58,237,0.08)] rounded-2xl;
+    @apply bg-white/70 backdrop-blur-xl border border-violet-100/80 shadow-[0_6px_24px_rgb(124,58,237,0.08)] rounded-xl;
   }
 
   .glass-pill {
-    @apply bg-white/80 backdrop-blur-xl border border-violet-100/90 shadow-[0_8px_28px_rgb(124,58,237,0.09)];
+    @apply bg-white/80 backdrop-blur-xl border border-violet-100/90 shadow-[0_6px_22px_rgb(124,58,237,0.09)];
   }
 
   .glass-input {
-    @apply w-full rounded-xl border border-violet-200/80 bg-white/85 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/30 min-h-[44px];
+    @apply w-full h-9 rounded-xl border border-violet-200/80 bg-white/85 px-3 py-1.5 text-xs sm:text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/30;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-violet-600/25 transition-all hover:from-violet-700 hover:to-purple-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-50 min-h-[44px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-violet-600/25 transition-all hover:from-violet-700 hover:to-purple-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-violet-200/80 bg-white/85 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all hover:bg-white hover:border-violet-300 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 disabled:cursor-not-allowed disabled:opacity-50 min-h-[44px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 h-9 rounded-xl border border-violet-200/80 bg-white/85 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 transition-all hover:bg-white hover:border-violet-300 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-rose-600/20 transition-all hover:bg-rose-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:cursor-not-allowed disabled:opacity-50 min-h-[44px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-rose-600 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-rose-600/20 transition-all hover:bg-rose-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
   }
 
   .skeleton {

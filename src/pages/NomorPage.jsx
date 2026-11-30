@@ -140,13 +140,13 @@ export function NomorPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-800">
+          <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-800">
             Buku Nomor Pelanggan
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-[11px] sm:text-xs text-slate-500">
             Simpan nomor HP, ID meteran PLN, e-wallet, dan rekening pelanggan.
           </p>
         </div>
@@ -155,103 +155,104 @@ export function NomorPage() {
           onClick={openAddModal}
           className="btn-primary shrink-0"
         >
-          <Plus className="w-4 h-4" aria-hidden="true" />+ Tambah Nomor
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          Tambah Nomor
         </button>
       </div>
 
       {/* Search */}
-      <GlassCard padding="p-4">
-        <div className="relative">
-          <Search
-            className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama pemilik, nomor HP, ID PLN, atau nama bank..."
-            aria-label="Cari buku nomor"
-            className="glass-input pl-10"
-          />
-        </div>
-      </GlassCard>
+      <div className="relative">
+        <Search
+          className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+          aria-hidden="true"
+        />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Cari nama pemilik, nomor HP, ID PLN, atau nama bank..."
+          aria-label="Cari buku nomor"
+          className="glass-input pl-9"
+        />
+      </div>
 
-      {/* Cards Grid */}
-      {filteredList.length === 0 ? (
-        <GlassCard>
-          <p className="text-center text-sm text-slate-500 py-10">
+      {/* Unified divide-y List */}
+      <GlassCard padding="p-0" className="overflow-hidden">
+        {filteredList.length === 0 ? (
+          <p className="text-center text-xs sm:text-sm text-slate-500 py-8 px-4">
             {query
               ? "Tidak ada nomor yang cocok dengan pencarian."
               : "Belum ada data nomor tersimpan."}
           </p>
-        </GlassCard>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredList.map((item) => {
-            const isCopied = copiedId === item.ID_NOMOR;
-            return (
-              <GlassCard
-                key={item.ID_NOMOR}
-                className="flex items-start justify-between gap-3 transition-transform duration-200 hover:-translate-y-0.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-bold text-slate-800 truncate">
-                      {item.NAMA_PEMILIK}
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-100 text-violet-800">
-                      {item.JENIS_NOMOR}
-                    </span>
+        ) : (
+          <ul className="divide-y divide-violet-100/70">
+            {filteredList.map((item) => {
+              const isCopied = copiedId === item.ID_NOMOR;
+              return (
+                <li
+                  key={item.ID_NOMOR}
+                  className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-violet-50/35 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h2 className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                        {item.NAMA_PEMILIK}
+                      </h2>
+                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-violet-100 text-violet-800">
+                        {item.JENIS_NOMOR}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-mono tabular-nums font-bold text-violet-700 mt-0.5 select-all break-all">
+                      {item.NOMOR_TUJUAN}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {item.PENYEDIA_BANK || "Umum"}
+                      {item.CATATAN ? ` • ${item.CATATAN}` : ""}
+                    </p>
                   </div>
-                  <p className="text-base font-mono tabular-nums font-bold text-violet-700 mt-1.5 select-all break-all">
-                    {item.NOMOR_TUJUAN}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {item.PENYEDIA_BANK || "Umum"}
-                    {item.CATATAN ? ` • ${item.CATATAN}` : ""}
-                  </p>
-                </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(item.ID_NOMOR, item.NOMOR_TUJUAN)}
-                    aria-label={`Salin nomor ${item.NOMOR_TUJUAN}`}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer active:scale-95 ${
-                      isCopied
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-600"
-                        : "bg-white/80 border-violet-200/80 text-slate-600 hover:text-violet-700 hover:border-violet-300"
-                    }`}
-                  >
-                    {isCopied ? (
-                      <Check className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Copy className="w-4 h-4" aria-hidden="true" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(item)}
-                    aria-label={`Edit nomor ${item.NAMA_PEMILIK}`}
-                    className="p-2.5 rounded-xl bg-white/80 border border-violet-200/80 text-slate-600 hover:text-violet-700 hover:border-violet-300 transition-colors cursor-pointer"
-                  >
-                    <Edit2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(item)}
-                    aria-label={`Hapus nomor ${item.NAMA_PEMILIK}`}
-                    className="p-2.5 rounded-xl bg-white/80 border border-violet-200/80 text-slate-600 hover:text-rose-600 hover:border-rose-300 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </GlassCard>
-            );
-          })}
-        </div>
-      )}
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(item.ID_NOMOR, item.NOMOR_TUJUAN)
+                      }
+                      aria-label={`Salin nomor ${item.NOMOR_TUJUAN}`}
+                      className={`p-1.5 rounded-lg transition-all cursor-pointer active:scale-95 ${
+                        isCopied
+                          ? "bg-emerald-50 text-emerald-600"
+                          : "text-slate-400 hover:text-violet-700 hover:bg-violet-50"
+                      }`}
+                    >
+                      {isCopied ? (
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      aria-label={`Edit nomor ${item.NAMA_PEMILIK}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-violet-700 hover:bg-violet-50 transition-colors cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      aria-label={`Hapus nomor ${item.NAMA_PEMILIK}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </GlassCard>
 
       {/* Add / Edit Modal (Centered via Portal) */}
       <Modal

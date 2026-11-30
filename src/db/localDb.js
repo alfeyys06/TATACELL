@@ -50,6 +50,10 @@ export async function deleteSyncItem(id) {
   await localDb.syncQueue.delete(id);
 }
 
+export async function clearSyncQueue() {
+  await localDb.syncQueue.clear();
+}
+
 // WHY: Recompute 8 KPIs locally during offline mutations so Dashboard numbers remain accurate before server sync returns.
 export function recomputeLocalRingkasan(snapshot) {
   const transaksi = (snapshot.transaksi || []).filter(
@@ -268,6 +272,32 @@ export function applyOptimisticMutation(snapshot, action, payload) {
       next.bon = next.bon.filter((b) => b.ID_BON !== id);
     } else if (sheet === "DATA_NOMOR") {
       next.data_nomor = next.data_nomor.filter((n) => n.ID_NOMOR !== id);
+    }
+  } else if (action === "bulk_soft_delete") {
+    const { sheet, ids = [], all = false } = payload || {};
+    const idSet = new Set(ids);
+    if (sheet === "BON") {
+      next.bon = all ? [] : next.bon.filter((b) => !idSet.has(b.ID_BON));
+    } else if (sheet === "TRANSAKSI") {
+      next.transaksi = all
+        ? []
+        : next.transaksi.filter((t) => !idSet.has(t.ID_TRANSAKSI));
+    } else if (sheet === "MUTASI_KAS") {
+      next.mutasi_kas = all
+        ? []
+        : next.mutasi_kas.filter((m) => !idSet.has(m.ID_MUTASI));
+    } else if (sheet === "DATA_NOMOR") {
+      next.data_nomor = all
+        ? []
+        : next.data_nomor.filter((n) => !idSet.has(n.ID_NOMOR));
+    }
+  } else if (action === "reset_all_data") {
+    next.transaksi = [];
+    next.mutasi_kas = [];
+    next.bon = [];
+    next.pembayaran_bon = [];
+    if (payload?.includeNomor) {
+      next.data_nomor = [];
     }
   }
 

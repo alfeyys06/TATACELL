@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   applyOptimisticMutation,
   clearLocalCache,
+  clearSyncQueue,
   deleteSyncItem,
   enqueueSyncItem,
   getCachedSnapshot,
@@ -12,8 +13,10 @@ import {
 import {
   addBon,
   ApiError,
+  bulkSoftDelete as bulkSoftDeleteApi,
   callAppsScript,
   getEnvDiagnostics,
+  resetAllData as resetAllDataApi,
 } from "../services/api.js";
 import { createEmptySnapshot, DEFAULT_MASTER } from "../utils/schema.js";
 import { AppContext } from "./appContextObj.js";
@@ -210,7 +213,9 @@ export function AppProvider({ children }) {
         const res =
           action === "add_bon"
             ? await addBon(payload)
-            : await callAppsScript(action, payload);
+            : action === "bulk_soft_delete"
+              ? await bulkSoftDeleteApi(payload.sheet, payload)
+              : await callAppsScript(action, payload);
         setServerAuthError("");
         setSnapshot((prev) => {
           const nextSnap = applyOptimisticMutation(prev, action, payload);
@@ -268,6 +273,60 @@ export function AppProvider({ children }) {
     addToast("success", "Cache lokal berhasil direset.");
     await fetchBootstrap({ silent: true });
   }, [addToast, fetchBootstrap]);
+
+  const bulkSoftDelete = useCallback(
+    async (sheet, { ids, all } = {}) => {
+      const msg = all
+        ? `Seluruh data ${sheet} berhasil dihapus.`
+        : `${ids?.length || 0} data ${sheet} berhasil dihapus.`;
+      return mutate("bulk_soft_delete", { sheet, ids, all }, msg);
+    },
+    [mutate],
+  );
+
+  const resetAllData = useCallback(
+    async (includeNomor = false) => {
+      let offlineMode = false;
+      if (navigator.onLine && envDiagnostics.isConfigured) {
+        try {
+          await resetAllDataApi(includeNomor);
+          setServerAuthError("");
+        } catch (err) {
+          if (err instanceof ApiError && err.isNetworkError) {
+            offlineMode = true;
+          } else {
+            if (err instanceof ApiError && err.isUnauthorized) {
+              setServerAuthError(err.message);
+            }
+            addToast("error", err.message);
+            throw err;
+          }
+        }
+      } else {
+        offlineMode = true;
+      }
+
+      let nextSnap;
+      setSnapshot((prev) => {
+        nextSnap = applyOptimisticMutation(prev, "reset_all_data", {
+          includeNomor,
+        });
+        return nextSnap;
+      });
+      if (nextSnap) await saveCachedSnapshot(nextSnap);
+      await clearSyncQueue();
+      await refreshQueue();
+
+      addToast(
+        offlineMode ? "warning" : "success",
+        offlineMode
+          ? "Data lokal direset (mode offline / backend belum terhubung)."
+          : "Seluruh data operasional berhasil direset.",
+      );
+      return { ok: true, offline: offlineMode };
+    },
+    [envDiagnostics.isConfigured, addToast, refreshQueue],
+  );
 
   // Initial Stale-While-Revalidate Boot
   useEffect(() => {
@@ -351,6 +410,8 @@ export function AppProvider({ children }) {
         envDiagnostics,
         serverAuthError,
         mutate,
+        bulkSoftDelete,
+        resetAllData,
         fetchBootstrap,
         processSyncQueue,
         retryQueueItem,

@@ -2,11 +2,15 @@ import { useMemo, useState } from "react";
 import {
   Banknote,
   BookUser,
+  ChevronDown,
+  ChevronRight,
   MessageCircle,
   Plus,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
+import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
@@ -21,18 +25,63 @@ import {
   todayDateInput,
 } from "../utils/format.js";
 
-const FILTER_TABS = [
-  { id: "ALL", label: "Semua" },
-  { id: "BELUM_LUNAS", label: "Belum Lunas" },
-  { id: "SEBAGIAN", label: "Sebagian" },
-  { id: "LUNAS", label: "Lunas" },
-];
+function groupBonsByCustomer(items) {
+  const map = new Map();
+
+  for (const b of items) {
+    const rawName =
+      String(b.NAMA_PELANGGAN || "Pelanggan").trim() || "Pelanggan";
+    const key = rawName.toLowerCase();
+
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        displayName: rawName,
+        phone: "",
+        bons: [],
+        totalTagihan: 0,
+        totalDibayar: 0,
+        totalSisa: 0,
+        worstDue: null,
+      });
+    }
+
+    const g = map.get(key);
+    g.bons.push(b);
+    g.totalTagihan += Number(b.NOMINAL_TAGIHAN) || 0;
+    g.totalDibayar += Number(b.TOTAL_DIBAYAR) || 0;
+    g.totalSisa += Number(b.SISA_TAGIHAN) || 0;
+
+    if (!g.phone && b.NOMOR_TELEPON) {
+      g.phone = String(b.NOMOR_TELEPON).trim();
+    }
+
+    const due = getDueDateStatus(b.JATUH_TEMPO, b.STATUS_BON);
+    if (due) {
+      if (
+        !g.worstDue ||
+        (due.tone === "danger" && g.worstDue.tone !== "danger")
+      ) {
+        g.worstDue = due;
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => b.totalSisa - a.totalSisa);
+}
 
 export function BonPage() {
-  const { snapshot, mutate } = useApp();
+  const { snapshot, mutate, bulkSoftDelete } = useApp();
 
-  const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [expandedGroups, setExpandedGroups] = useState({});
+  const [showLunasSection, setShowLunasSection] = useState(false);
+
+  // Bulk delete selection state
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [confirmBulkMode, setConfirmBulkMode] = useState(null); // 'selected' | 'all' | null
+  const [deletingBulk, setDeletingBulk] = useState(false);
 
   // Pay Bon Modal
   const [selectedBon, setSelectedBon] = useState(null);
@@ -61,11 +110,15 @@ export function BonPage() {
     [snapshot.data_nomor],
   );
 
-  const bonList = useMemo(() => {
-    const active = (snapshot.bon || []).filter((b) => b.DIHAPUS !== "YA");
+  const totalActiveBonCount = useMemo(
+    () => (snapshot.bon || []).filter((b) => b.DIHAPUS !== "YA").length,
+    [snapshot.bon],
+  );
+
+  const activeBons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return active.filter((b) => {
-      if (statusFilter !== "ALL" && b.STATUS_BON !== statusFilter) return false;
+    return (snapshot.bon || []).filter((b) => {
+      if (b.DIHAPUS === "YA") return false;
       if (
         q &&
         !String(b.NAMA_PELANGGAN || "")
@@ -75,7 +128,89 @@ export function BonPage() {
         return false;
       return true;
     });
-  }, [snapshot.bon, statusFilter, searchQuery]);
+  }, [snapshot.bon, searchQuery]);
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const visibleBonIds = useMemo(
+    () => activeBons.map((b) => b.ID_BON).filter(Boolean),
+    [activeBons],
+  );
+  const allVisibleSelected =
+    visibleBonIds.length > 0 &&
+    visibleBonIds.every((id) => selectedSet.has(id));
+
+  const toggleSelectMode = () => {
+    setSelectMode((prev) => {
+      if (prev) setSelectedIds([]);
+      return !prev;
+    });
+  };
+
+  const toggleIdsSelected = (ids) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const everySelected = ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (everySelected) next.delete(id);
+        else next.add(id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of visibleBonIds) {
+        if (allVisibleSelected) next.delete(id);
+        else next.add(id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (!confirmBulkMode || deletingBulk) return;
+    setDeletingBulk(true);
+    try {
+      if (confirmBulkMode === "all") {
+        await bulkSoftDelete(
+          "BON",
+          { all: true },
+          `Semua ${totalActiveBonCount} data bon dihapus.`,
+        );
+      } else if (selectedIds.length > 0) {
+        await bulkSoftDelete(
+          "BON",
+          { ids: selectedIds },
+          `${selectedIds.length} bon terpilih dihapus.`,
+        );
+      }
+      setConfirmBulkMode(null);
+      setSelectedIds([]);
+      setSelectMode(false);
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setDeletingBulk(false);
+    }
+  };
+
+  const unpaidGroups = useMemo(
+    () =>
+      groupBonsByCustomer(activeBons.filter((b) => b.STATUS_BON !== "LUNAS")),
+    [activeBons],
+  );
+
+  const paidGroups = useMemo(
+    () =>
+      groupBonsByCustomer(activeBons.filter((b) => b.STATUS_BON === "LUNAS")),
+    [activeBons],
+  );
+
+  const toggleGroup = (key) => {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const openPayModal = (bon) => {
     setSelectedBon(bon);
@@ -193,212 +328,402 @@ export function BonPage() {
   };
 
   const sisaSelected = Number(selectedBon?.SISA_TAGIHAN) || 0;
+  const isLunasExpanded = showLunasSection || unpaidGroups.length === 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-800">
-            Buku Bon (Piutang)
+          <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-800">
+            Buku Bon
           </h1>
-          <p className="text-sm text-slate-500">
-            Pantau tagihan pelanggan, progress cicilan, jatuh tempo, dan catat
-            pelunasan.
+          <p className="text-[11px] sm:text-xs text-slate-500">
+            Daftar piutang dikelompokkan per pelanggan.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="btn-primary shrink-0"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />+ Tambah Bon
-        </button>
-      </div>
-
-      {/* Filters & Search */}
-      <GlassCard padding="p-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {FILTER_TABS.map((tab) => (
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {totalActiveBonCount > 0 && (
+            <>
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border min-h-[38px] cursor-pointer transition-colors ${
-                  statusFilter === tab.id
-                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                    : "bg-white/80 text-slate-600 border-violet-200/80 hover:bg-violet-50"
+                onClick={toggleSelectMode}
+                className={`btn-secondary px-2.5 text-xs ${
+                  selectMode
+                    ? "bg-violet-100 border-violet-300 text-violet-800"
+                    : ""
                 }`}
               >
-                {tab.label}
+                {selectMode ? "Batal Pilih" : "Pilih"}
               </button>
-            ))}
-          </div>
-
-          <div className="relative sm:w-64">
-            <Search
-              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama pelanggan..."
-              aria-label="Cari nama pelanggan"
-              className="glass-input pl-10 py-2 min-h-[40px]"
-            />
-          </div>
+              <button
+                type="button"
+                onClick={() => setConfirmBulkMode("all")}
+                className="btn-secondary px-2.5 text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Hapus Semua Bon
+              </button>
+            </>
+          )}
+          <button type="button" onClick={openAddModal} className="btn-primary">
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            Tambah Bon
+          </button>
         </div>
-      </GlassCard>
+      </div>
 
-      {/* Bon Cards */}
-      {bonList.length === 0 ? (
-        <GlassCard>
-          <p className="text-center text-sm text-slate-500 py-10">
-            Tidak ada data bon untuk filter ini.
+      {/* Bulk Selection Action Bar */}
+      {selectMode && (
+        <div className="glass-card px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-violet-50/80 border-violet-200/80">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleSelectAllVisible}
+              disabled={visibleBonIds.length === 0}
+              className="btn-secondary px-2.5 text-xs"
+            >
+              {allVisibleSelected
+                ? "Batal Pilih Semua"
+                : `Pilih Semua (${visibleBonIds.length})`}
+            </button>
+            <span className="text-[11px] font-semibold text-slate-600 font-mono tabular-nums">
+              {selectedIds.length} terpilih
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmBulkMode("selected")}
+            disabled={selectedIds.length === 0}
+            className="btn-danger px-2.5 text-xs disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Hapus Terpilih ({selectedIds.length})
+          </button>
+        </div>
+      )}
+
+      {/* Search */}
+      <div className="relative">
+        <Search
+          className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+          aria-hidden="true"
+        />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Cari nama pelanggan..."
+          aria-label="Cari nama pelanggan"
+          className="glass-input pl-9"
+        />
+      </div>
+
+      {/* SECTION 1: BELUM LUNAS (Grouped by Customer) */}
+      <GlassCard padding="p-0" className="overflow-hidden">
+        <div className="px-3 py-2 bg-violet-50/75 border-b border-violet-100/80 flex items-center justify-between">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-800">
+            Belum Lunas ({unpaidGroups.length} pelanggan)
+          </h2>
+          <span className="text-xs font-mono tabular-nums font-bold text-rose-600">
+            {formatRupiah(
+              unpaidGroups.reduce((sum, g) => sum + g.totalSisa, 0),
+            )}
+          </span>
+        </div>
+
+        {unpaidGroups.length === 0 ? (
+          <p className="text-center text-xs sm:text-sm text-slate-500 py-6">
+            Tidak ada tagihan aktif saat ini.
           </p>
-        </GlassCard>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {bonList.map((b) => {
-            const tagihan = Number(b.NOMINAL_TAGIHAN) || 0;
-            const dibayar = Number(b.TOTAL_DIBAYAR) || 0;
-            const sisa = Number(b.SISA_TAGIHAN) || 0;
-            const pct =
-              tagihan > 0
-                ? Math.min(100, Math.round((dibayar / tagihan) * 100))
-                : 0;
-            const dueBadge = getDueDateStatus(b.JATUH_TEMPO, b.STATUS_BON);
-            const waUrl =
-              b.STATUS_BON !== "LUNAS" && b.NOMOR_TELEPON
+        ) : (
+          <ul className="divide-y divide-violet-100/70">
+            {unpaidGroups.map((group) => {
+              const singleBon = group.bons.length === 1 ? group.bons[0] : null;
+              const isExpanded = Boolean(expandedGroups[group.key]);
+              const oldestDate = group.bons[group.bons.length - 1]?.TANGGAL_BON;
+              const waUrl = group.phone
                 ? buildWhatsappUrl(
-                    b.NOMOR_TELEPON,
-                    `Halo Kak ${b.NAMA_PELANGGAN || ""}, izin mengingatkan tagihan di TATA CELL tanggal ${formatDateOnly(
-                      b.TANGGAL_BON,
-                    )} dengan sisa sebesar ${formatRupiah(sisa)}. Terima kasih.`,
+                    group.phone,
+                    `Halo Kak ${group.displayName}, izin mengingatkan tagihan di TATA CELL${
+                      oldestDate ? ` sejak ${formatDateOnly(oldestDate)}` : ""
+                    } dengan total sisa sebesar ${formatRupiah(group.totalSisa)}. Terima kasih.`,
                   )
                 : "";
 
-            return (
-              <GlassCard
-                key={b.ID_BON}
-                className="flex flex-col justify-between gap-4 transition-transform duration-200 hover:-translate-y-0.5"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-slate-800">
-                        {b.NAMA_PELANGGAN || "Pelanggan"}
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Tanggal: {formatDateOnly(b.TANGGAL_BON)}
-                        {b.JATUH_TEMPO
-                          ? ` • Tempo: ${formatDateOnly(b.JATUH_TEMPO)}`
-                          : ""}
-                      </p>
-                      {dueBadge && (
-                        <span
-                          className={`inline-block mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            dueBadge.tone === "danger"
-                              ? "bg-rose-100 text-rose-700"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
+              return (
+                <li key={group.key} className="transition-colors">
+                  <div className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          checked={group.bons.every((b) =>
+                            selectedSet.has(b.ID_BON),
+                          )}
+                          onChange={() =>
+                            toggleIdsSelected(group.bons.map((b) => b.ID_BON))
+                          }
+                          aria-label={`Pilih semua bon ${group.displayName}`}
+                          className="mt-1 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          !singleBon ? toggleGroup(group.key) : null
+                        }
+                        className={`flex-1 min-w-0 text-left flex items-start gap-2.5 ${
+                          singleBon ? "cursor-default" : "cursor-pointer"
+                        }`}
+                      >
+                        {!singleBon && (
+                          <span className="mt-1 text-slate-400 shrink-0">
+                            {isExpanded ? (
+                              <ChevronDown
+                                className="w-4 h-4"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="w-4 h-4"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs sm:text-sm font-bold text-slate-800">
+                              {group.displayName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 font-mono tabular-nums">
+                              {group.bons.length} bon aktif
+                            </span>
+                            {group.worstDue && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                  group.worstDue.tone === "danger"
+                                    ? "bg-rose-100 text-rose-700"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {group.worstDue.label}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+                            <span>
+                              Tagihan: {formatRupiah(group.totalTagihan)}
+                            </span>
+                            <span className="text-emerald-700">
+                              Dibayar: {formatRupiah(group.totalDibayar)}
+                            </span>
+                            <span className="text-rose-600 font-bold">
+                              Sisa: {formatRupiah(group.totalSisa)}
+                            </span>
+                          </div>
+
+                          {singleBon?.CATATAN && (
+                            <p className="text-[11px] text-slate-400 italic mt-0.5 truncate">
+                              &ldquo;{singleBon.CATATAN}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Tagih via WhatsApp"
+                          aria-label={`Tagih bon ${group.displayName} via WhatsApp`}
+                          className="btn-secondary h-8 px-2.5 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50"
                         >
-                          {dueBadge.label}
-                        </span>
+                          <MessageCircle
+                            className="w-3.5 h-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>WA</span>
+                        </a>
+                      )}
+
+                      {singleBon ? (
+                        <button
+                          type="button"
+                          onClick={() => openPayModal(singleBon)}
+                          className="btn-primary h-8 px-3 text-xs"
+                        >
+                          <Banknote
+                            className="w-3.5 h-3.5"
+                            aria-hidden="true"
+                          />
+                          Bayar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(group.key)}
+                          className="btn-secondary h-8 px-2.5 text-xs"
+                        >
+                          {isExpanded
+                            ? "Tutup"
+                            : `Rincian (${group.bons.length})`}
+                        </button>
                       )}
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
-                        b.STATUS_BON === "LUNAS"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : b.STATUS_BON === "SEBAGIAN"
-                            ? "bg-violet-100 text-violet-800"
-                            : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {b.STATUS_BON}
-                    </span>
                   </div>
 
-                  {/* Progress Bar */}
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="text-slate-500">Progress Pelunasan</span>
-                      <span className="font-bold text-slate-700 font-mono tabular-nums">
-                        {pct}%
-                      </span>
-                    </div>
-                    <div className="w-full h-2.5 rounded-full bg-violet-100/80 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          pct === 100
-                            ? "bg-emerald-500"
-                            : "bg-gradient-to-r from-violet-600 to-purple-500"
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
+                  {/* Expanded individual ID_BON rows when customer has > 1 active bon */}
+                  {!singleBon && isExpanded && (
+                    <ul className="bg-violet-50/40 border-t border-violet-100/80 divide-y divide-violet-100/70">
+                      {group.bons.map((b) => {
+                        const due = getDueDateStatus(
+                          b.JATUH_TEMPO,
+                          b.STATUS_BON,
+                        );
+                        return (
+                          <li
+                            key={b.ID_BON}
+                            className="pl-7 pr-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs"
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              {selectMode && (
+                                <input
+                                  type="checkbox"
+                                  checked={selectedSet.has(b.ID_BON)}
+                                  onChange={() => toggleIdsSelected([b.ID_BON])}
+                                  aria-label={`Pilih bon ${b.ID_BON}`}
+                                  className="mt-0.5 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-[10px] text-slate-500">
+                                    {b.ID_BON}
+                                  </span>
+                                  <span className="text-slate-600">
+                                    {formatDateOnly(b.TANGGAL_BON)}
+                                  </span>
+                                  {due && (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                        due.tone === "danger"
+                                          ? "bg-rose-100 text-rose-700"
+                                          : "bg-amber-100 text-amber-800"
+                                      }`}
+                                    >
+                                      {due.label}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="font-mono tabular-nums text-slate-700 mt-0.5">
+                                  Tagihan {formatRupiah(b.NOMINAL_TAGIHAN)} •{" "}
+                                  <span className="text-rose-600 font-bold">
+                                    Sisa {formatRupiah(b.SISA_TAGIHAN)}
+                                  </span>
+                                </p>
+                                {b.CATATAN && (
+                                  <p className="text-[10px] text-slate-400 italic truncate">
+                                    {b.CATATAN}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
 
-                  <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <span className="text-slate-400">Tagihan</span>
-                      <p className="font-semibold text-slate-700 font-mono tabular-nums">
-                        {formatRupiah(tagihan)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Dibayar</span>
-                      <p className="font-semibold text-emerald-700 font-mono tabular-nums">
-                        {formatRupiah(dibayar)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Sisa</span>
-                      <p className="font-bold text-rose-600 font-mono tabular-nums">
-                        {formatRupiah(sisa)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {b.CATATAN && (
-                    <p className="mt-3 text-xs text-slate-500 italic">
-                      &ldquo;{b.CATATAN}&rdquo;
-                    </p>
+                            <button
+                              type="button"
+                              onClick={() => openPayModal(b)}
+                              className="btn-primary h-8 px-2.5 text-xs shrink-0"
+                            >
+                              Bayar
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
-                </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </GlassCard>
 
-                {b.STATUS_BON !== "LUNAS" && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openPayModal(b)}
-                      className="btn-primary flex-1"
-                    >
-                      <Banknote className="w-4 h-4" aria-hidden="true" />
-                      Bayar / Cicil
-                    </button>
-                    {waUrl && (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Tagih via WhatsApp"
-                        aria-label={`Tagih bon ${b.NAMA_PELANGGAN} via WhatsApp`}
-                        className="btn-secondary px-3 text-emerald-700 border-emerald-200 hover:bg-emerald-50 hover:border-emerald-300"
-                      >
-                        <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                        <span className="hidden sm:inline">WA</span>
-                      </a>
+      {/* SECTION 2: SUDAH LUNAS (Collapsible & Visually Muted) */}
+      {paidGroups.length > 0 && (
+        <GlassCard
+          padding="p-0"
+          className="overflow-hidden opacity-75 hover:opacity-100 transition-opacity"
+        >
+          <button
+            type="button"
+            onClick={() => setShowLunasSection((v) => !v)}
+            className="w-full px-3 py-2 flex items-center justify-between text-left bg-slate-50/70 hover:bg-slate-100/60 transition-colors cursor-pointer"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              Sudah Lunas ({paidGroups.length} pelanggan)
+            </span>
+            {isLunasExpanded ? (
+              <ChevronDown
+                className="w-4 h-4 text-slate-500"
+                aria-hidden="true"
+              />
+            ) : (
+              <ChevronRight
+                className="w-4 h-4 text-slate-500"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          {isLunasExpanded && (
+            <ul className="divide-y divide-violet-100/60 border-t border-violet-100/70">
+              {paidGroups.map((group) => (
+                <li
+                  key={group.key}
+                  className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        checked={group.bons.every((b) =>
+                          selectedSet.has(b.ID_BON),
+                        )}
+                        onChange={() =>
+                          toggleIdsSelected(group.bons.map((b) => b.ID_BON))
+                        }
+                        aria-label={`Pilih bon lunas ${group.displayName}`}
+                        className="mt-0.5 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
+                      />
                     )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-slate-700 text-xs sm:text-sm">
+                          {group.displayName}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                          LUNAS
+                        </span>
+                      </div>
+                      <p className="text-slate-500 mt-0.5 font-mono tabular-nums">
+                        {group.bons.length} bon • Total{" "}
+                        {formatRupiah(group.totalTagihan)}
+                      </p>
+                    </div>
                   </div>
-                )}
-              </GlassCard>
-            );
-          })}
-        </div>
+                  <span className="font-mono tabular-nums font-semibold text-emerald-700 shrink-0">
+                    Terbayar 100%
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </GlassCard>
       )}
 
       {/* Pay Bon Modal (Centered via Portal) */}
@@ -428,7 +753,9 @@ export function BonPage() {
             </div>
 
             <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3.5 mb-4 text-sm flex items-center justify-between">
-              <span className="text-amber-900 font-medium">Sisa Tagihan</span>
+              <span className="text-amber-900 font-medium">
+                Sisa Tagihan ({selectedBon.ID_BON})
+              </span>
               <span className="font-bold text-rose-600 font-mono tabular-nums">
                 {formatRupiah(sisaSelected)}
               </span>
@@ -633,7 +960,7 @@ export function BonPage() {
                   value={bonTelp}
                   onChange={(e) => setBonTelp(e.target.value)}
                   placeholder="0812xxxxxxxx"
-                  className="glass-input font-mono"
+                  className="glass-input font-mono tabular-nums"
                 />
               </div>
             </div>
@@ -738,7 +1065,7 @@ export function BonPage() {
                   value={bonTrxId}
                   onChange={(e) => setBonTrxId(e.target.value)}
                   placeholder="Kosongkan jika piutang lama"
-                  className="glass-input font-mono"
+                  className="glass-input font-mono tabular-nums"
                 />
               </div>
 
@@ -760,7 +1087,6 @@ export function BonPage() {
               </div>
             </div>
 
-            {/* Real-time Sisa & Status Preview */}
             <div className="rounded-xl bg-violet-950/[0.04] border border-violet-200/80 p-3.5 flex items-center justify-between text-sm">
               <div>
                 <span className="text-xs text-slate-500">Sisa Tagihan</span>
@@ -814,6 +1140,29 @@ export function BonPage() {
           setBonNama(item.NAMA_PEMILIK || "");
           setBonTelp(item.NOMOR_TUJUAN || "");
         }}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmBulkMode)}
+        title={
+          confirmBulkMode === "all"
+            ? "Hapus Semua Data Bon?"
+            : `Hapus ${selectedIds.length} Bon Terpilih?`
+        }
+        message={
+          confirmBulkMode === "all"
+            ? `Seluruh ${totalActiveBonCount} data bon (aktif dan lunas) akan ditandai terhapus (soft-delete) di Google Sheets dan dihilangkan dari daftar.`
+            : `${selectedIds.length} bon yang dipilih akan ditandai terhapus (soft-delete) dan ringkasan piutang akan diperbarui.`
+        }
+        confirmLabel={
+          confirmBulkMode === "all"
+            ? "Ya, Hapus Semua"
+            : `Hapus ${selectedIds.length} Bon`
+        }
+        danger
+        busy={deletingBulk}
+        onConfirm={handleConfirmBulkDelete}
+        onCancel={() => setConfirmBulkMode(null)}
       />
     </div>
   );

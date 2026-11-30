@@ -146,3 +146,11 @@ export async function callAppsScript(action, data = {}) {
 export function addBon(data) {
   return callAppsScript("add_bon", data);
 }
+
+export function resetAllData(includeNomor = false) {
+  return callAppsScript("reset_all_data", { includeNomor });
+}
+
+export function bulkSoftDelete(sheet, { ids, all } = {}) {
+  return callAppsScript("bulk_soft_delete", { sheet, ids, all });
+}

@@ -15,14 +15,14 @@ export function DateRangeFilter({
   onToChange,
 }) {
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <div className="flex flex-wrap gap-1.5">
         {PRESETS.map((p) => (
           <button
             key={p.id}
             type="button"
             onClick={() => onPresetChange(p.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
               preset === p.id
                 ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600 shadow-sm"
                 : "bg-white/80 text-slate-600 border-violet-200/80 hover:bg-violet-50"
@@ -34,7 +34,7 @@ export function DateRangeFilter({
       </div>
 
       {preset === "CUSTOM" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 animate-fade-in-up">
+        <div className="grid grid-cols-2 gap-2 pt-0.5 animate-fade-in-up">
           <div>
             <label
               htmlFor="filter-date-from"
@@ -47,7 +47,7 @@ export function DateRangeFilter({
               type="date"
               value={customFrom}
               onChange={(e) => onFromChange(e.target.value)}
-              className="glass-input py-1.5 min-h-[38px] text-xs"
+              className="glass-input text-xs"
             />
           </div>
           <div>
@@ -62,7 +62,7 @@ export function DateRangeFilter({
               type="date"
               value={customTo}
               onChange={(e) => onToChange(e.target.value)}
-              className="glass-input py-1.5 min-h-[38px] text-xs"
+              className="glass-input text-xs"
             />
           </div>
         </div>

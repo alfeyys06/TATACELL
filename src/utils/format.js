@@ -35,6 +35,33 @@ export function formatDateOnly(isoOrStr) {
   }).format(d);
 }
 
+export function formatDateHeader(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "-";
+  const d = new Date(`${dateKey}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateKey;
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+}
+
+export function formatTimeShort(ts) {
+  if (!ts) return "";
+  const str = String(ts).trim();
+  const match = str.match(/\d{2}:\d{2}/);
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(str) && match) {
+    return match[0];
+  }
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return match ? match[0] : "";
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
 export function nowIsoLocal() {
   return new Date().toISOString();
 }
@@ -141,4 +168,61 @@ export function backupFileTimestamp() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+
+/**
+ * Compute cumulative end-of-day Cash & Saldo closing balances across all active
+ * mutasi_kas and transaksi chronologically up to each date key (YYYY-MM-DD).
+ */
+export function computeDailyClosingBalances(
+  transaksiList = [],
+  mutasiKasList = [],
+) {
+  const deltasByDate = new Map();
+  const ensureDate = (dateKey) => {
+    if (!deltasByDate.has(dateKey)) {
+      deltasByDate.set(dateKey, { cashDelta: 0, saldoDelta: 0 });
+    }
+    return deltasByDate.get(dateKey);
+  };
+
+  for (const m of mutasiKasList) {
+    if (!m || m.DIHAPUS === "YA") continue;
+    const dateKey = toLocalDateKey(m.TIMESTAMP) || "LAINNYA";
+    const val = Number(m.NOMINAL_MUTASI) || 0;
+    const entry = ensureDate(dateKey);
+    if (m.JENIS_ASET === "CASH") entry.cashDelta += val;
+    if (m.JENIS_ASET === "SALDO") entry.saldoDelta += val;
+  }
+
+  for (const t of transaksiList) {
+    if (!t || t.DIHAPUS === "YA") continue;
+    const dateKey = toLocalDateKey(t.TIMESTAMP) || "LAINNYA";
+    const entry = ensureDate(dateKey);
+    entry.cashDelta += (Number(t.MUTASI_CASH) || 0) + (Number(t.FEE_CASH) || 0);
+    entry.saldoDelta +=
+      (Number(t.MUTASI_SALDO) || 0) + (Number(t.FEE_SALDO) || 0);
+  }
+
+  const sortedDates = Array.from(deltasByDate.keys()).sort((a, b) => {
+    if (a === "LAINNYA") return 1;
+    if (b === "LAINNYA") return -1;
+    return a.localeCompare(b);
+  });
+
+  const closingByDate = new Map();
+  let runningCash = 0;
+  let runningSaldo = 0;
+
+  for (const dateKey of sortedDates) {
+    const d = deltasByDate.get(dateKey);
+    runningCash += d.cashDelta;
+    runningSaldo += d.saldoDelta;
+    closingByDate.set(dateKey, {
+      cashAkhirHari: runningCash,
+      saldoAkhirHari: runningSaldo,
+    });
+  }
+
+  return closingByDate;
 }
