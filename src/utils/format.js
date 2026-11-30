@@ -2,8 +2,13 @@
  * TATA CELL - Formatters, Date Helpers, WhatsApp & ID Generators
  */
 
+export function toSafeNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function formatRupiah(amount) {
-  const num = Number(amount) || 0;
+  const num = toSafeNumber(amount);
   const abs = Math.abs(num);
   const formatted = new Intl.NumberFormat("id-ID", {
     maximumFractionDigits: 0,
@@ -85,16 +90,32 @@ export function nowTimeInput() {
   return `${hh}:${mm}:${ss}`;
 }
 
-// WHY: Handle both date-only strings ("2026-11-30"), local timestamps ("2026-11-30 14:00:00"), and UTC ISO strings without UTC day-shift bugs.
+export function extractTimeInput(ts) {
+  if (!ts) return nowTimeInput();
+  const str = String(ts).trim();
+  const full = str.match(/(\d{2}:\d{2}:\d{2})/);
+  if (full) return full[1];
+  const short = str.match(/(\d{2}:\d{2})/);
+  if (short) return `${short[1]}:00`;
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return nowTimeInput();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// WHY: Normalize date-only strings ("2026-11-30"), local timestamps ("2026-11-30 14:00:00"), and ISO strings into strict YYYY-MM-DD keys.
 export function toLocalDateKey(ts) {
   if (!ts) return "";
   const str = String(ts).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
   if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(str)) return str.slice(0, 10);
   const d = new Date(str);
-  if (Number.isNaN(d.getTime())) return str.slice(0, 10);
-  return formatLocalDateKey(d);
+  if (!Number.isNaN(d.getTime())) return formatLocalDateKey(d);
+  const prefixMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return prefixMatch ? prefixMatch[1] : "";
 }
+
+export const toDateKey = toLocalDateKey;
 
 export function getDateRangeBounds(preset, customFrom = "", customTo = "") {
   const now = new Date();
@@ -171,57 +192,78 @@ export function backupFileTimestamp() {
 }
 
 /**
- * Compute cumulative end-of-day Cash & Saldo closing balances across all active
- * mutasi_kas and transaksi chronologically up to each date key (YYYY-MM-DD).
+ * Compute end-of-day Cash & Saldo closing balances backward from official
+ * ringkasan totals across active transaksi, mutasi_kas, and pembayaran_bon.
  */
-export function computeDailyClosingBalances(
-  transaksiList = [],
-  mutasiKasList = [],
-) {
+export function computeDailyClosingBalances({
+  transaksi = [],
+  mutasi_kas = [],
+  pembayaran_bon = [],
+  ringkasan = {},
+} = {}) {
   const deltasByDate = new Map();
+  const matchedPaymentIds = new Set();
   const ensureDate = (dateKey) => {
     if (!deltasByDate.has(dateKey)) {
-      deltasByDate.set(dateKey, { cashDelta: 0, saldoDelta: 0 });
+      deltasByDate.set(dateKey, { deltaCash: 0, deltaSaldo: 0 });
     }
     return deltasByDate.get(dateKey);
   };
 
-  for (const m of mutasiKasList) {
-    if (!m || m.DIHAPUS === "YA") continue;
-    const dateKey = toLocalDateKey(m.TIMESTAMP) || "LAINNYA";
-    const val = Number(m.NOMINAL_MUTASI) || 0;
-    const entry = ensureDate(dateKey);
-    if (m.JENIS_ASET === "CASH") entry.cashDelta += val;
-    if (m.JENIS_ASET === "SALDO") entry.saldoDelta += val;
-  }
-
-  for (const t of transaksiList) {
+  for (const t of transaksi) {
     if (!t || t.DIHAPUS === "YA") continue;
-    const dateKey = toLocalDateKey(t.TIMESTAMP) || "LAINNYA";
+    const dateKey = toDateKey(t.TIMESTAMP) || "LAINNYA";
     const entry = ensureDate(dateKey);
-    entry.cashDelta += (Number(t.MUTASI_CASH) || 0) + (Number(t.FEE_CASH) || 0);
-    entry.saldoDelta +=
-      (Number(t.MUTASI_SALDO) || 0) + (Number(t.FEE_SALDO) || 0);
+    entry.deltaCash += toSafeNumber(t.MUTASI_CASH) + toSafeNumber(t.FEE_CASH);
+    entry.deltaSaldo +=
+      toSafeNumber(t.MUTASI_SALDO) + toSafeNumber(t.FEE_SALDO);
   }
 
-  const sortedDates = Array.from(deltasByDate.keys()).sort((a, b) => {
+  for (const m of mutasi_kas) {
+    if (!m || m.DIHAPUS === "YA") continue;
+    const dateKey = toDateKey(m.TIMESTAMP) || "LAINNYA";
+    const val = toSafeNumber(m.NOMINAL_MUTASI);
+    const entry = ensureDate(dateKey);
+    if (m.JENIS_ASET === "CASH") entry.deltaCash += val;
+    if (m.JENIS_ASET === "SALDO") entry.deltaSaldo += val;
+    if (m.KATEGORI_MUTASI === "PEMBAYARAN_BON") {
+      if (m.REFERENSI_ID) matchedPaymentIds.add(String(m.REFERENSI_ID));
+      if (String(m.ID_MUTASI || "").startsWith("MTS-")) {
+        matchedPaymentIds.add(String(m.ID_MUTASI).slice(4));
+      }
+    }
+  }
+
+  for (const p of pembayaran_bon) {
+    if (!p || p.DIHAPUS === "YA") continue;
+    const dateKey = toDateKey(p.TIMESTAMP) || "LAINNYA";
+    const entry = ensureDate(dateKey);
+    // WHY: Avoid double-counting when mutasi_kas already carries the cash/saldo inflow for this payment.
+    if (!matchedPaymentIds.has(String(p.ID_PEMBAYARAN || ""))) {
+      const bayar = toSafeNumber(p.NOMINAL_BAYAR);
+      if (p.METODE_BAYAR === "SALDO") entry.deltaSaldo += bayar;
+      else entry.deltaCash += bayar;
+    }
+  }
+
+  const sortedDesc = Array.from(deltasByDate.keys()).sort((a, b) => {
     if (a === "LAINNYA") return 1;
     if (b === "LAINNYA") return -1;
-    return a.localeCompare(b);
+    return b.localeCompare(a);
   });
 
   const closingByDate = new Map();
-  let runningCash = 0;
-  let runningSaldo = 0;
+  let runningCash = toSafeNumber(ringkasan["SALDO CASH SAAT INI"]);
+  let runningSaldo = toSafeNumber(ringkasan["SALDO DIGITAL SAAT INI"]);
 
-  for (const dateKey of sortedDates) {
+  for (const dateKey of sortedDesc) {
     const d = deltasByDate.get(dateKey);
-    runningCash += d.cashDelta;
-    runningSaldo += d.saldoDelta;
     closingByDate.set(dateKey, {
-      cashAkhirHari: runningCash,
-      saldoAkhirHari: runningSaldo,
+      cashAkhir: runningCash,
+      saldoAkhir: runningSaldo,
     });
+    runningCash -= d.deltaCash;
+    runningSaldo -= d.deltaSaldo;
   }
 
   return closingByDate;

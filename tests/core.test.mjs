@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseAndValidateImport, parseCsvText } from '../src/utils/csv.js';
-import { applyOptimisticMutation } from '../src/db/localDb.js';
+import {
+  applyOptimisticMutation,
+  partitionBatchSyncResults,
+} from '../src/db/localDb.js';
 import { createEmptySnapshot } from '../src/utils/schema.js';
 import {
   buildWhatsappUrl,
   computeDailyClosingBalances,
+  formatRupiah,
   getDueDateStatus,
   isDateKeyInRange,
   todayDateInput,
@@ -296,14 +300,347 @@ test('computeDailyClosingBalances accumulates chronological Cash & Saldo with fe
     },
   ];
 
-  const map = computeDailyClosingBalances(transaksi, mutasi);
+  const map = computeDailyClosingBalances({
+    transaksi,
+    mutasi_kas: mutasi,
+    ringkasan: {
+      'SALDO CASH SAAT INI': 1129500,
+      'SALDO DIGITAL SAAT INI': 350500,
+    },
+  });
 
   // Day 1 (2026-11-28): mutasi modal awal only
-  assert.deepEqual(map.get('2026-11-28'), { cashAkhirHari: 1000000, saldoAkhirHari: 500000 });
+  assert.deepEqual(map.get('2026-11-28'), { cashAkhir: 1000000, saldoAkhir: 500000 });
 
   // Day 2 (2026-11-29): +100000 +2500 -25000 cash = 1077500; -100000 +500 saldo = 400500
-  assert.deepEqual(map.get('2026-11-29'), { cashAkhirHari: 1077500, saldoAkhirHari: 400500 });
+  assert.deepEqual(map.get('2026-11-29'), { cashAkhir: 1077500, saldoAkhir: 400500 });
 
   // Day 3 (2026-11-30): +50000 +2000 cash = 1129500; -50000 +0 saldo = 350500
-  assert.deepEqual(map.get('2026-11-30'), { cashAkhirHari: 1129500, saldoAkhirHari: 350500 });
+  assert.deepEqual(map.get('2026-11-30'), { cashAkhir: 1129500, saldoAkhir: 350500 });
+});
+
+test('computeDailyClosingBalances handles BAYAR BON-only date without Rp 0 fallback or double-count', () => {
+  // Scenario: 2026-11-21 has ONLY 1 BAYAR BON (+105000 CASH), followed by 2026-11-22 TRX (+52000 CASH, -50000 SALDO)
+  const map = computeDailyClosingBalances({
+    transaksi: [
+      {
+        TIMESTAMP: '2026-11-22 10:00:00',
+        MUTASI_CASH: 50000,
+        MUTASI_SALDO: -50000,
+        FEE_CASH: 2000,
+        FEE_SALDO: 0,
+        DIHAPUS: 'TIDAK',
+      },
+    ],
+    mutasi_kas: [
+      {
+        ID_MUTASI: 'MTS-PAY-21',
+        TIMESTAMP: '2026-11-21 15:30:00',
+        JENIS_ASET: 'CASH',
+        KATEGORI_MUTASI: 'PEMBAYARAN_BON',
+        NOMINAL_MUTASI: 105000,
+        REFERENSI_ID: 'PAY-21',
+        DIHAPUS: 'TIDAK',
+      },
+    ],
+    pembayaran_bon: [
+      {
+        ID_PEMBAYARAN: 'PAY-21',
+        ID_BON: 'BON-1',
+        TIMESTAMP: '2026-11-21 15:30:00',
+        NOMINAL_BAYAR: 105000,
+        METODE_BAYAR: 'CASH',
+        DIHAPUS: 'TIDAK',
+      },
+    ],
+    ringkasan: {
+      'SALDO CASH SAAT INI': 657000,
+      'SALDO DIGITAL SAAT INI': 450000,
+    },
+  });
+
+  // 2026-11-22 end-of-day matches current ringkasan
+  assert.deepEqual(map.get('2026-11-22'), { cashAkhir: 657000, saldoAkhir: 450000 });
+  // 2026-11-21 backward-anchored: 657000 - 52000 = 605000 (no double-count of PAY-21), 450000 - (-50000) = 500000
+  assert.deepEqual(map.get('2026-11-21'), { cashAkhir: 605000, saldoAkhir: 500000 });
+});
+
+test('applyOptimisticMutation supports update actions and rollback on PEMBAYARAN_BON delete', () => {
+  let snap = createEmptySnapshot();
+
+  // Seed bon + 2 payments
+  snap = applyOptimisticMutation(snap, 'add_bon', {
+    id_bon: 'BON-E1',
+    nama_pelanggan: 'Siti',
+    tanggal_bon: '2026-11-29',
+    nominal_tagihan: 100000,
+    total_dibayar: 0,
+  });
+  snap = applyOptimisticMutation(snap, 'pay_bon', {
+    id_pembayaran: 'PAY-E1',
+    id_bon: 'BON-E1',
+    timestamp: '2026-11-30 09:00:00',
+    nominal_bayar: 40000,
+    metode_bayar: 'CASH',
+    catatan: 'Cicilan 1',
+  });
+  snap = applyOptimisticMutation(snap, 'pay_bon', {
+    id_pembayaran: 'PAY-E2',
+    id_bon: 'BON-E1',
+    timestamp: '2026-11-30 10:00:00',
+    nominal_bayar: 60000,
+    metode_bayar: 'SALDO',
+    catatan: 'Pelunasan',
+  });
+  assert.equal(snap.bon[0].STATUS_BON, 'LUNAS');
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 40000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], 60000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+
+  // Edit payment PAY-E2 from 60000 SALDO -> 30000 CASH
+  snap = applyOptimisticMutation(snap, 'update_pay_bon', {
+    id_pembayaran: 'PAY-E2',
+    timestamp: '2026-11-30 10:15:00',
+    nominal_bayar: 30000,
+    metode_bayar: 'CASH',
+    catatan: 'Revisi pelunasan',
+  });
+  assert.equal(snap.bon[0].TOTAL_DIBAYAR, 70000);
+  assert.equal(snap.bon[0].SISA_TAGIHAN, 30000);
+  assert.equal(snap.bon[0].STATUS_BON, 'SEBAGIAN');
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 70000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], 0);
+
+  // Rollback soft_delete PEMBAYARAN_BON PAY-E1 (40000)
+  snap = applyOptimisticMutation(snap, 'soft_delete', {
+    sheet: 'PEMBAYARAN_BON',
+    id: 'PAY-E1',
+  });
+  assert.equal(snap.pembayaran_bon.length, 1);
+  assert.equal(snap.mutasi_kas.length, 1);
+  assert.equal(snap.bon[0].TOTAL_DIBAYAR, 30000);
+  assert.equal(snap.bon[0].SISA_TAGIHAN, 70000);
+  assert.equal(snap.bon[0].STATUS_BON, 'SEBAGIAN');
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 30000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 70000);
+
+  // Edit bon nominal_tagihan -> updates sisa & status
+  snap = applyOptimisticMutation(snap, 'update_bon', {
+    id_bon: 'BON-E1',
+    nama_pelanggan: 'Siti Aminah',
+    nomor_telepon: '0812345',
+    tanggal_bon: '2026-11-29',
+    jatuh_tempo: '2026-12-05',
+    nominal_tagihan: 80000,
+    catatan: 'Revisi tagihan',
+  });
+  assert.equal(snap.bon[0].NAMA_PELANGGAN, 'Siti Aminah');
+  assert.equal(snap.bon[0].SISA_TAGIHAN, 50000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 50000);
+
+  // Add + update mutasi & transaksi
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-E1',
+    timestamp: '2026-11-30 11:00:00',
+    jenis_aset: 'CASH',
+    kategori_mutasi: 'BIAYA_OPERASIONAL',
+    nominal_mutasi: -10000,
+    keterangan: 'Kertas struk',
+  });
+  snap = applyOptimisticMutation(snap, 'update_mutasi', {
+    id_mutasi: 'MTS-E1',
+    timestamp: '2026-11-30 11:05:00',
+    jenis_aset: 'SALDO',
+    kategori_mutasi: 'ADMIN_BANK',
+    nominal_mutasi: -5000,
+    keterangan: 'Admin bank',
+  });
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 30000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], -5000);
+
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-E1',
+    timestamp: '2026-11-30 12:00:00',
+    nama_layanan: 'Pulsa',
+    nama_sumber: 'Orderkuota',
+    nominal_produk: 10000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 12000,
+    mutasi_saldo: -10000,
+    fee_cash: 2000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+  snap = applyOptimisticMutation(snap, 'update_transaksi', {
+    id_transaksi: 'TRX-E1',
+    timestamp: '2026-11-30 12:10:00',
+    nama_layanan: 'PLN Token',
+    nama_sumber: 'Orderkuota',
+    nama_pelanggan: 'Umum',
+    nominal_produk: 20000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 23000,
+    mutasi_saldo: -20000,
+    fee_cash: 3000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+  assert.equal(snap.transaksi[0].NAMA_LAYANAN, 'PLN Token');
+  assert.equal(snap.ringkasan['TOTAL PENDAPATAN FEE'], 3000);
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 53000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], -25000);
+});
+
+test('soft_delete TRANSAKSI cancels linked BON and formatRupiah guards NaN/null values', () => {
+  assert.equal(formatRupiah(Number.NaN), 'Rp 0');
+  assert.equal(formatRupiah(Infinity), 'Rp 0');
+  assert.equal(formatRupiah(null), 'Rp 0');
+  assert.equal(formatRupiah(undefined), 'Rp 0');
+
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-BON-CANCEL',
+    timestamp: '2026-11-30 13:00:00',
+    nama_layanan: 'Paket Data',
+    nama_sumber: 'Orderkuota',
+    nama_pelanggan: 'Rina',
+    nominal_produk: 50000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 0,
+    mutasi_saldo: -50000,
+    fee_cash: 2000,
+    fee_saldo: 0,
+    status_bayar: 'BON',
+    nominal_tagihan: 52000,
+  });
+  assert.equal(snap.transaksi.length, 1);
+  assert.equal(snap.bon.length, 1);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 52000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], -50000);
+
+  snap = applyOptimisticMutation(snap, 'soft_delete', {
+    sheet: 'TRANSAKSI',
+    id: 'TRX-BON-CANCEL',
+  });
+  assert.equal(snap.transaksi.length, 0);
+  assert.equal(snap.bon.length, 0);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], 0);
+  assert.equal(snap.ringkasan['TOTAL PENDAPATAN FEE'], 0);
+});
+
+test('dual-mode reset_all_data respects keepPengeluaranKas: false vs true', () => {
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-MODAL',
+    timestamp: '2026-11-30 08:00:00',
+    jenis_aset: 'CASH',
+    kategori_mutasi: 'MODAL_AWAL',
+    nominal_mutasi: 1000000,
+    keterangan: 'Modal awal',
+  });
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-STARTUP',
+    timestamp: '2026-11-30 08:15:00',
+    jenis_aset: 'CASH',
+    kategori_mutasi: 'PENGELUARAN_STARTUP',
+    nominal_mutasi: -250000,
+    keterangan: 'Etalase & banner',
+  });
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-OPS',
+    timestamp: '2026-11-30 09:00:00',
+    jenis_aset: 'SALDO',
+    kategori_mutasi: 'ADMIN_BANK',
+    nominal_mutasi: -5000,
+    keterangan: 'Admin transfer',
+  });
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-D1',
+    timestamp: '2026-11-30 10:00:00',
+    nama_layanan: 'Pulsa',
+    nama_sumber: 'Orderkuota',
+    nominal_produk: 10000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 12000,
+    mutasi_saldo: -10000,
+    fee_cash: 2000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+
+  // Mode 1: keepPengeluaranKas = false -> everything zeroed
+  const fullReset = applyOptimisticMutation(snap, 'reset_all_data', {
+    includeNomor: false,
+    keepPengeluaranKas: false,
+  });
+  assert.equal(fullReset.mutasi_kas.length, 0);
+  assert.equal(fullReset.transaksi.length, 0);
+  assert.equal(fullReset.ringkasan['SALDO CASH SAAT INI'], 0);
+  assert.equal(fullReset.ringkasan['SALDO DIGITAL SAAT INI'], 0);
+
+  // Mode 2: keepPengeluaranKas = true -> retains negative expenses & PENGELUARAN_STARTUP only
+  const keepExpenseReset = applyOptimisticMutation(snap, 'reset_all_data', {
+    includeNomor: false,
+    keepPengeluaranKas: true,
+  });
+  assert.deepEqual(
+    keepExpenseReset.mutasi_kas.map((m) => m.ID_MUTASI).sort(),
+    ['MTS-OPS', 'MTS-STARTUP'],
+  );
+  assert.equal(keepExpenseReset.transaksi.length, 0);
+  assert.equal(keepExpenseReset.ringkasan['SALDO CASH SAAT INI'], -250000);
+  assert.equal(keepExpenseReset.ringkasan['SALDO DIGITAL SAAT INI'], -5000);
+});
+
+test('cascade delete BON clears linked pembayaran_bon and mutasi_kas, and partitionBatchSyncResults handles batch outcomes', () => {
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_bon', {
+    id_bon: 'BON-C1',
+    nama_pelanggan: 'Hasan',
+    tanggal_bon: '2026-11-29',
+    nominal_tagihan: 80000,
+    total_dibayar: 0,
+  });
+  snap = applyOptimisticMutation(snap, 'pay_bon', {
+    id_pembayaran: 'PAY-C1',
+    id_bon: 'BON-C1',
+    timestamp: '2026-11-30 09:00:00',
+    nominal_bayar: 30000,
+    metode_bayar: 'CASH',
+    catatan: 'Cicilan',
+  });
+  assert.equal(snap.bon.length, 1);
+  assert.equal(snap.pembayaran_bon.length, 1);
+  assert.equal(snap.mutasi_kas.length, 1);
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 30000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 50000);
+
+  // Cascade delete single BON
+  snap = applyOptimisticMutation(snap, 'soft_delete', {
+    sheet: 'BON',
+    id: 'BON-C1',
+  });
+  assert.equal(snap.bon.length, 0);
+  assert.equal(snap.pembayaran_bon.length, 0);
+  assert.equal(snap.mutasi_kas.length, 0);
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 0);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+
+  // Batch queue result partitioning
+  const queueTargets = [
+    { id: 101, action: 'add_transaksi' },
+    { id: 102, action: 'pay_bon' },
+    { id: 103, action: 'add_mutasi' },
+  ];
+  const batchResults = [
+    { ok: true },
+    { ok: false, error: 'Nominal melebihi sisa tagihan' },
+    { ok: true },
+  ];
+  const partitioned = partitionBatchSyncResults(queueTargets, batchResults);
+  assert.deepEqual(partitioned.succeededIds, [101, 103]);
+  assert.deepEqual(partitioned.failedItems, [
+    { id: 102, error: 'Nominal melebihi sisa tagihan' },
+  ]);
 });

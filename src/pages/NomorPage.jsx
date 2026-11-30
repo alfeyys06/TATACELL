@@ -91,6 +91,7 @@ export function NomorPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const nextErr = {};
     if (!namaPemilik.trim()) nextErr.namaPemilik = "Nama pemilik wajib diisi.";
     if (!nomorTujuan.trim())
@@ -123,7 +124,7 @@ export function NomorPage() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       await mutate(

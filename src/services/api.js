@@ -3,6 +3,9 @@
  */
 
 const REQUEST_TIMEOUT_MS = 20000;
+const RETRY_DELAYS_MS = [1500, 3000];
+
+const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function getApiConfig() {
   const apiUrl = String(import.meta.env.VITE_API_URL || "").trim();
@@ -65,81 +68,94 @@ export async function callAppsScript(action, data = {}) {
     throw new ApiError(diag.issues[0], { isNetworkError: false });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  try {
-    // WHY: text/plain avoids CORS OPTIONS preflight which Google Apps Script Web App does not respond to.
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8",
-      },
-      body: JSON.stringify({ apiKey, action, data }),
-      signal: controller.signal,
-    });
-
-    const rawText = await response.text();
-    let parsed;
     try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      throw new ApiError(
-        `Respons server tidak valid (HTTP ${response.status}). Pastikan Web App Apps Script di-deploy dengan akses "Anyone".`,
-        { isNetworkError: false },
-      );
-    }
-
-    if (
-      response.status === 401 ||
-      /unauthorized/i.test(String(parsed?.error || ""))
-    ) {
-      throw new ApiError(
-        "API Key tidak cocok dengan Apps Script (Unauthorized).",
-        {
-          isUnauthorized: true,
+      // WHY: text/plain avoids CORS OPTIONS preflight which Google Apps Script Web App does not respond to.
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8",
         },
-      );
-    }
+        body: JSON.stringify({ apiKey, action, data }),
+        signal: controller.signal,
+      });
 
-    if (!response.ok || parsed?.ok === false) {
+      const rawText = await response.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        throw new ApiError(
+          `Respons server tidak valid (HTTP ${response.status}). Pastikan Web App Apps Script di-deploy dengan akses "Anyone".`,
+          { isNetworkError: false },
+        );
+      }
+
+      if (
+        response.status === 401 ||
+        /unauthorized/i.test(String(parsed?.error || ""))
+      ) {
+        throw new ApiError(
+          "API Key tidak cocok dengan Apps Script (Unauthorized).",
+          { isUnauthorized: true },
+        );
+      }
+
+      // WHY: LockService contention returns { ok: false, retryable: true }; short backoff avoids surfacing transient clashes to the cashier.
+      if (
+        parsed?.ok === false &&
+        parsed?.retryable === true &&
+        attempt < RETRY_DELAYS_MS.length
+      ) {
+        clearTimeout(timer);
+        await waitMs(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+
+      if (!response.ok || parsed?.ok === false) {
+        throw new ApiError(
+          parsed?.retryable
+            ? "Server sedang sibuk memproses permintaan lain. Silakan coba lagi sebentar."
+            : parsed?.error || `Permintaan gagal (HTTP ${response.status}).`,
+          { isNetworkError: false },
+        );
+      }
+
+      return parsed;
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+
+      if (err.name === "AbortError") {
+        throw new ApiError(
+          "Koneksi lambat / server belum merespons (timeout 20 detik). Data disimpan sementara di antrean offline.",
+          {
+            isNetworkError: true,
+            isTimeout: true,
+          },
+        );
+      }
+
+      if (
+        err instanceof TypeError ||
+        /failed to fetch|network/i.test(err.message)
+      ) {
+        throw new ApiError(
+          "Koneksi lambat / terputus. Data disimpan sementara di antrean offline.",
+          {
+            isNetworkError: true,
+          },
+        );
+      }
+
       throw new ApiError(
-        parsed?.error || `Permintaan gagal (HTTP ${response.status}).`,
-        {
-          isNetworkError: false,
-        },
+        err.message || "Gagal menghubungi server Apps Script.",
       );
+    } finally {
+      clearTimeout(timer);
     }
-
-    return parsed;
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-
-    if (err.name === "AbortError") {
-      throw new ApiError(
-        "Server Google Sheets lambat merespons (timeout 20 detik).",
-        {
-          isNetworkError: true,
-          isTimeout: true,
-        },
-      );
-    }
-
-    if (
-      err instanceof TypeError ||
-      /failed to fetch|network/i.test(err.message)
-    ) {
-      throw new ApiError(
-        "Tidak ada koneksi internet / URL API tidak terjangkau.",
-        {
-          isNetworkError: true,
-        },
-      );
-    }
-
-    throw new ApiError(err.message || "Gagal menghubungi server Apps Script.");
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -147,8 +163,35 @@ export function addBon(data) {
   return callAppsScript("add_bon", data);
 }
 
-export function resetAllData(includeNomor = false) {
-  return callAppsScript("reset_all_data", { includeNomor });
+export function updateTransaksi(data) {
+  return callAppsScript("update_transaksi", data);
+}
+
+export function updateMutasi(data) {
+  return callAppsScript("update_mutasi", data);
+}
+
+export function updateBon(data) {
+  return callAppsScript("update_bon", data);
+}
+
+export function updatePayBon(data) {
+  return callAppsScript("update_pay_bon", data);
+}
+
+export function resetAllData(options = {}) {
+  const payload =
+    typeof options === "boolean"
+      ? { includeNomor: options, keepPengeluaranKas: false }
+      : {
+          includeNomor: Boolean(options?.includeNomor),
+          keepPengeluaranKas: Boolean(options?.keepPengeluaranKas),
+        };
+  return callAppsScript("reset_all_data", payload);
+}
+
+export function syncBatch(items = []) {
+  return callAppsScript("batch", { items: items.slice(0, 50) });
 }
 
 export function bulkSoftDelete(sheet, { ids, all } = {}) {

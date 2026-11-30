@@ -4,7 +4,9 @@ import {
   BookUser,
   ChevronDown,
   ChevronRight,
+  History,
   MessageCircle,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -14,16 +16,296 @@ import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
+import { PayBonEditModal } from "../components/PayBonEditModal.jsx";
 import { useApp } from "../context/appContextObj.js";
 import {
   buildWhatsappUrl,
   formatDateOnly,
+  formatDateTime,
   formatRupiah,
   generateClientId,
   getDueDateStatus,
   nowIsoLocal,
   todayDateInput,
+  toLocalDateKey,
 } from "../utils/format.js";
+
+function BonPaymentHistory({
+  payments,
+  isOpen,
+  onToggle,
+  onEditPayment,
+  onDeletePayment,
+}) {
+  if (!payments || payments.length === 0) return null;
+
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
+      >
+        <History className="w-3 h-3" aria-hidden="true" />
+        <span>Riwayat Pembayaran ({payments.length})</span>
+        {isOpen ? (
+          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+        ) : (
+          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+        )}
+      </button>
+
+      {isOpen && (
+        <ul className="mt-1.5 rounded-lg border border-violet-200/70 bg-white/75 divide-y divide-violet-100/80">
+          {payments.map((p) => (
+            <li
+              key={p.ID_PEMBAYARAN}
+              className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap font-mono tabular-nums">
+                  <span className="font-bold text-emerald-700">
+                    +{formatRupiah(p.NOMINAL_BAYAR)}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[9px] font-bold">
+                    {p.METODE_BAYAR || "CASH"}
+                  </span>
+                  <span className="text-slate-500 font-sans">
+                    {formatDateTime(p.TIMESTAMP)}
+                  </span>
+                </div>
+                {p.CATATAN && (
+                  <p className="text-[10px] text-slate-400 italic truncate">
+                    {p.CATATAN}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onEditPayment(p)}
+                  title="Edit Pembayaran"
+                  aria-label={`Edit pembayaran ${p.ID_PEMBAYARAN}`}
+                  className="p-1 text-slate-400 hover:text-violet-700 rounded-lg hover:bg-violet-50 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeletePayment(p)}
+                  title="Batalkan / Hapus Pembayaran"
+                  aria-label={`Batalkan pembayaran ${p.ID_PEMBAYARAN}`}
+                  className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function BonEditForm({ bon, onClose }) {
+  const { mutate } = useApp();
+  const [namaPelanggan, setNamaPelanggan] = useState(
+    () => bon.NAMA_PELANGGAN || "",
+  );
+  const [nomorTelepon, setNomorTelepon] = useState(
+    () => bon.NOMOR_TELEPON || "",
+  );
+  const [nominalTagihan, setNominalTagihan] = useState(() =>
+    String(Number(bon.NOMINAL_TAGIHAN) || 0),
+  );
+  const [tanggalBon, setTanggalBon] = useState(
+    () => toLocalDateKey(bon.TANGGAL_BON) || todayDateInput(),
+  );
+  const [jatuhTempo, setJatuhTempo] = useState(
+    () => toLocalDateKey(bon.JATUH_TEMPO) || "",
+  );
+  const [catatan, setCatatan] = useState(() => bon.CATATAN || "");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    const numTagihan = Number(nominalTagihan);
+    if (!namaPelanggan.trim()) return setError("Nama pelanggan wajib diisi.");
+    if (!tanggalBon) return setError("Tanggal bon wajib diisi.");
+    if (!Number.isFinite(numTagihan) || numTagihan <= 0) {
+      return setError("Nominal tagihan harus lebih dari 0.");
+    }
+
+    setSubmitting(true);
+    setError("");
+    try {
+      await mutate(
+        "update_bon",
+        {
+          id_bon: bon.ID_BON,
+          nama_pelanggan: namaPelanggan.trim(),
+          nomor_telepon: nomorTelepon.trim(),
+          tanggal_bon: tanggalBon,
+          jatuh_tempo: jatuhTempo,
+          nominal_tagihan: numTagihan,
+          catatan: catatan.trim(),
+        },
+        `Data bon ${namaPelanggan.trim()} diperbarui.`,
+      );
+      onClose();
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h2
+            id="edit-bon-title"
+            className="text-sm sm:text-base font-bold text-slate-800"
+          >
+            Edit Data Bon
+          </h2>
+          <p className="text-[10px] font-mono text-slate-400">{bon.ID_BON}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={submitting}
+          aria-label="Tutup modal"
+          className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-2.5">
+        <div>
+          <label
+            htmlFor="ebon-nama"
+            className="block text-[11px] font-semibold text-slate-600 mb-1"
+          >
+            Nama Pelanggan *
+          </label>
+          <input
+            id="ebon-nama"
+            type="text"
+            value={namaPelanggan}
+            onChange={(e) => setNamaPelanggan(e.target.value)}
+            className="glass-input"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label
+              htmlFor="ebon-hp"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              No. HP / WhatsApp
+            </label>
+            <input
+              id="ebon-hp"
+              type="text"
+              value={nomorTelepon}
+              onChange={(e) => setNomorTelepon(e.target.value)}
+              className="glass-input font-mono tabular-nums"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ebon-tagihan"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Nominal Tagihan *
+            </label>
+            <input
+              id="ebon-tagihan"
+              type="number"
+              min="1"
+              value={nominalTagihan}
+              onChange={(e) => setNominalTagihan(e.target.value)}
+              className="glass-input font-mono tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label
+              htmlFor="ebon-tgl"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Tanggal Bon *
+            </label>
+            <input
+              id="ebon-tgl"
+              type="date"
+              value={tanggalBon}
+              onChange={(e) => setTanggalBon(e.target.value)}
+              className="glass-input"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ebon-tempo"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Jatuh Tempo
+            </label>
+            <input
+              id="ebon-tempo"
+              type="date"
+              value={jatuhTempo}
+              onChange={(e) => setJatuhTempo(e.target.value)}
+              className="glass-input"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="ebon-catatan"
+            className="block text-[11px] font-semibold text-slate-600 mb-1"
+          >
+            Catatan
+          </label>
+          <input
+            id="ebon-catatan"
+            type="text"
+            value={catatan}
+            onChange={(e) => setCatatan(e.target.value)}
+            className="glass-input"
+          />
+        </div>
+
+        {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="btn-secondary"
+          >
+            Batal
+          </button>
+          <button type="submit" disabled={submitting} className="btn-primary">
+            {submitting ? "Menyimpan..." : "Simpan Perubahan"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 function groupBonsByCustomer(items) {
   const map = new Map();
@@ -75,7 +357,14 @@ export function BonPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState({});
+  const [expandedPayments, setExpandedPayments] = useState({});
   const [showLunasSection, setShowLunasSection] = useState(false);
+
+  // Edit Bon / Payment History & Cancel Payment states
+  const [editBonTarget, setEditBonTarget] = useState(null);
+  const [editPaymentTarget, setEditPaymentTarget] = useState(null);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
 
   // Bulk delete selection state
   const [selectMode, setSelectMode] = useState(false);
@@ -196,6 +485,37 @@ export function BonPage() {
     }
   };
 
+  const paymentsByBonId = useMemo(() => {
+    const map = new Map();
+    for (const p of snapshot.pembayaran_bon || []) {
+      if (p.DIHAPUS === "YA" || !p.ID_BON) continue;
+      if (!map.has(p.ID_BON)) map.set(p.ID_BON, []);
+      map.get(p.ID_BON).push(p);
+    }
+    return map;
+  }, [snapshot.pembayaran_bon]);
+
+  const togglePayments = (bonId) => {
+    setExpandedPayments((prev) => ({ ...prev, [bonId]: !prev[bonId] }));
+  };
+
+  const handleConfirmDeletePayment = async () => {
+    if (!deletePaymentTarget || deletingPayment) return;
+    setDeletingPayment(true);
+    try {
+      await mutate(
+        "soft_delete",
+        { sheet: "PEMBAYARAN_BON", id: deletePaymentTarget.ID_PEMBAYARAN },
+        "Pembayaran bon dibatalkan & saldo dikembalikan.",
+      );
+      setDeletePaymentTarget(null);
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setDeletingPayment(false);
+    }
+  };
+
   const unpaidGroups = useMemo(
     () =>
       groupBonsByCustomer(activeBons.filter((b) => b.STATUS_BON !== "LUNAS")),
@@ -235,7 +555,7 @@ export function BonPage() {
 
   const handlePaySubmit = async (e) => {
     e.preventDefault();
-    if (!selectedBon) return;
+    if (!selectedBon || submittingPay) return;
 
     const bayar = Number(nominalBayar);
     const sisa = Number(selectedBon.SISA_TAGIHAN) || 0;
@@ -288,6 +608,7 @@ export function BonPage() {
 
   const handleAddBonSubmit = async (e) => {
     e.preventDefault();
+    if (submittingAdd) return;
     const errs = {};
     if (!bonNama.trim()) errs.bonNama = "Nama pelanggan wajib diisi.";
     if (!bonTanggal) errs.bonTanggal = "Tanggal bon wajib diisi.";
@@ -531,9 +852,29 @@ export function BonPage() {
                           )}
                         </div>
                       </button>
+
+                      {singleBon && (
+                        <BonPaymentHistory
+                          payments={paymentsByBonId.get(singleBon.ID_BON)}
+                          isOpen={Boolean(expandedPayments[singleBon.ID_BON])}
+                          onToggle={() => togglePayments(singleBon.ID_BON)}
+                          onEditPayment={(p) =>
+                            setEditPaymentTarget({
+                              payment: p,
+                              customerName: group.displayName,
+                            })
+                          }
+                          onDeletePayment={(p) =>
+                            setDeletePaymentTarget({
+                              ...p,
+                              customerName: group.displayName,
+                            })
+                          }
+                        />
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                    <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
                       {waUrl && (
                         <a
                           href={waUrl}
@@ -552,17 +893,31 @@ export function BonPage() {
                       )}
 
                       {singleBon ? (
-                        <button
-                          type="button"
-                          onClick={() => openPayModal(singleBon)}
-                          className="btn-primary h-8 px-3 text-xs"
-                        >
-                          <Banknote
-                            className="w-3.5 h-3.5"
-                            aria-hidden="true"
-                          />
-                          Bayar
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setEditBonTarget(singleBon)}
+                            title="Edit Data Bon"
+                            aria-label={`Edit bon ${group.displayName}`}
+                            className="btn-secondary h-8 px-2 text-xs"
+                          >
+                            <Pencil
+                              className="w-3.5 h-3.5"
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openPayModal(singleBon)}
+                            className="btn-primary h-8 px-3 text-xs"
+                          >
+                            <Banknote
+                              className="w-3.5 h-3.5"
+                              aria-hidden="true"
+                            />
+                            Bayar
+                          </button>
+                        </>
                       ) : (
                         <button
                           type="button"
@@ -588,9 +943,9 @@ export function BonPage() {
                         return (
                           <li
                             key={b.ID_BON}
-                            className="pl-7 pr-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs"
+                            className="pl-7 pr-3 py-2 flex items-start justify-between gap-2 text-[11px] sm:text-xs"
                           >
-                            <div className="flex items-start gap-2 min-w-0">
+                            <div className="flex items-start gap-2 min-w-0 flex-1">
                               {selectMode && (
                                 <input
                                   type="checkbox"
@@ -600,7 +955,7 @@ export function BonPage() {
                                   className="mt-0.5 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
                                 />
                               )}
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-mono text-[10px] text-slate-500">
                                     {b.ID_BON}
@@ -631,16 +986,47 @@ export function BonPage() {
                                     {b.CATATAN}
                                   </p>
                                 )}
+                                <BonPaymentHistory
+                                  payments={paymentsByBonId.get(b.ID_BON)}
+                                  isOpen={Boolean(expandedPayments[b.ID_BON])}
+                                  onToggle={() => togglePayments(b.ID_BON)}
+                                  onEditPayment={(p) =>
+                                    setEditPaymentTarget({
+                                      payment: p,
+                                      customerName: group.displayName,
+                                    })
+                                  }
+                                  onDeletePayment={(p) =>
+                                    setDeletePaymentTarget({
+                                      ...p,
+                                      customerName: group.displayName,
+                                    })
+                                  }
+                                />
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => openPayModal(b)}
-                              className="btn-primary h-8 px-2.5 text-xs shrink-0"
-                            >
-                              Bayar
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setEditBonTarget(b)}
+                                title="Edit Data Bon"
+                                aria-label={`Edit bon ${b.ID_BON}`}
+                                className="btn-secondary h-8 px-2 text-xs"
+                              >
+                                <Pencil
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openPayModal(b)}
+                                className="btn-primary h-8 px-2.5 text-xs"
+                              >
+                                Bayar
+                              </button>
+                            </div>
                           </li>
                         );
                       })}
@@ -685,40 +1071,91 @@ export function BonPage() {
               {paidGroups.map((group) => (
                 <li
                   key={group.key}
-                  className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs"
+                  className="px-3 py-2 space-y-1.5 text-[11px] sm:text-xs"
                 >
-                  <div className="flex items-start gap-2 min-w-0">
-                    {selectMode && (
-                      <input
-                        type="checkbox"
-                        checked={group.bons.every((b) =>
-                          selectedSet.has(b.ID_BON),
-                        )}
-                        onChange={() =>
-                          toggleIdsSelected(group.bons.map((b) => b.ID_BON))
-                        }
-                        aria-label={`Pilih bon lunas ${group.displayName}`}
-                        className="mt-0.5 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-slate-700 text-xs sm:text-sm">
-                          {group.displayName}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800">
-                          LUNAS
-                        </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          checked={group.bons.every((b) =>
+                            selectedSet.has(b.ID_BON),
+                          )}
+                          onChange={() =>
+                            toggleIdsSelected(group.bons.map((b) => b.ID_BON))
+                          }
+                          aria-label={`Pilih bon lunas ${group.displayName}`}
+                          className="mt-0.5 w-4 h-4 accent-violet-600 rounded shrink-0 cursor-pointer"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-slate-700 text-xs sm:text-sm">
+                            {group.displayName}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                            LUNAS
+                          </span>
+                        </div>
+                        <p className="text-slate-500 mt-0.5 font-mono tabular-nums">
+                          {group.bons.length} bon • Total{" "}
+                          {formatRupiah(group.totalTagihan)}
+                        </p>
                       </div>
-                      <p className="text-slate-500 mt-0.5 font-mono tabular-nums">
-                        {group.bons.length} bon • Total{" "}
-                        {formatRupiah(group.totalTagihan)}
-                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {group.bons.length === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setEditBonTarget(group.bons[0])}
+                          title="Edit Data Bon"
+                          aria-label={`Edit bon lunas ${group.displayName}`}
+                          className="btn-secondary h-7 px-2 text-[11px]"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      )}
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700">
+                        Lunas
+                      </span>
                     </div>
                   </div>
-                  <span className="font-mono tabular-nums font-semibold text-emerald-700 shrink-0">
-                    Terbayar 100%
-                  </span>
+                  {group.bons.map((b) => (
+                    <div key={b.ID_BON}>
+                      {group.bons.length > 1 && (
+                        <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-slate-500 font-mono">
+                          <span>
+                            {b.ID_BON} • {formatRupiah(b.NOMINAL_TAGIHAN)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditBonTarget(b)}
+                            aria-label={`Edit bon ${b.ID_BON}`}
+                            className="p-1 text-slate-400 hover:text-violet-700 rounded hover:bg-violet-50 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                      <BonPaymentHistory
+                        payments={paymentsByBonId.get(b.ID_BON)}
+                        isOpen={Boolean(expandedPayments[b.ID_BON])}
+                        onToggle={() => togglePayments(b.ID_BON)}
+                        onEditPayment={(p) =>
+                          setEditPaymentTarget({
+                            payment: p,
+                            customerName: group.displayName,
+                          })
+                        }
+                        onDeletePayment={(p) =>
+                          setDeletePaymentTarget({
+                            ...p,
+                            customerName: group.displayName,
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
                 </li>
               ))}
             </ul>
@@ -814,9 +1251,20 @@ export function BonPage() {
                   min="1"
                   max={sisaSelected || undefined}
                   value={nominalBayar}
+                  aria-invalid={Boolean(payError)}
                   onChange={(e) => {
-                    setNominalBayar(e.target.value);
-                    setPayError("");
+                    const val = e.target.value;
+                    setNominalBayar(val);
+                    const num = Number(val);
+                    if (val !== "" && (!Number.isFinite(num) || num <= 0)) {
+                      setPayError("Nominal pembayaran harus lebih dari 0.");
+                    } else if (num > sisaSelected) {
+                      setPayError(
+                        `Nominal bayar tidak boleh melebihi sisa tagihan (${formatRupiah(sisaSelected)}).`,
+                      );
+                    } else {
+                      setPayError("");
+                    }
                   }}
                   className="glass-input font-mono tabular-nums"
                 />
@@ -870,6 +1318,7 @@ export function BonPage() {
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={submittingPay}
                   onClick={() => setSelectedBon(null)}
                   className="btn-secondary"
                 >
@@ -1140,6 +1589,47 @@ export function BonPage() {
           setBonNama(item.NAMA_PEMILIK || "");
           setBonTelp(item.NOMOR_TUJUAN || "");
         }}
+      />
+
+      <Modal
+        open={Boolean(editBonTarget)}
+        onClose={() => setEditBonTarget(null)}
+        maxWidth="max-w-md"
+        ariaLabelledBy="edit-bon-title"
+      >
+        {editBonTarget && (
+          <BonEditForm
+            key={editBonTarget.ID_BON}
+            bon={editBonTarget}
+            onClose={() => setEditBonTarget(null)}
+          />
+        )}
+      </Modal>
+
+      <PayBonEditModal
+        open={Boolean(editPaymentTarget)}
+        payment={editPaymentTarget?.payment || null}
+        customerName={editPaymentTarget?.customerName || ""}
+        onClose={() => setEditPaymentTarget(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deletePaymentTarget)}
+        title="Batalkan / Hapus Pembayaran Bon?"
+        message={
+          deletePaymentTarget
+            ? `Pembayaran bon ${deletePaymentTarget.customerName || ""} senilai ${formatRupiah(
+                deletePaymentTarget.NOMINAL_BAYAR,
+              )} akan dibatalkan. Saldo kas (${
+                deletePaymentTarget.METODE_BAYAR || "CASH"
+              }) akan otomatis berkurang dan sisa utang pelanggan bertambah kembali.`
+            : ""
+        }
+        confirmLabel="Ya, Batalkan Pembayaran"
+        danger
+        busy={deletingPayment}
+        onConfirm={handleConfirmDeletePayment}
+        onCancel={() => setDeletePaymentTarget(null)}
       />
 
       <ConfirmModal

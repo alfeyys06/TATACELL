@@ -166,6 +166,7 @@ export function Layout({ children }) {
     isOnline,
     syncQueue,
     isSyncing,
+    usingOfflineFallback,
     processSyncQueue,
     fetchBootstrap,
     resetAllData,
@@ -173,6 +174,8 @@ export function Layout({ children }) {
   const [queueOpen, setQueueOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState(1);
+  const [keepPengeluaranKas, setKeepPengeluaranKas] = useState(false);
   const [includeNomor, setIncludeNomor] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -220,6 +223,8 @@ export function Layout({ children }) {
 
   const handleOpenReset = () => {
     if (mobileOpen) closeDrawer();
+    setResetStep(1);
+    setKeepPengeluaranKas(false);
     setIncludeNomor(false);
     setResetConfirmText("");
     setResetOpen(true);
@@ -230,7 +235,7 @@ export function Layout({ children }) {
     if (resetConfirmText.trim() !== "RESET" || resetting) return;
     setResetting(true);
     try {
-      await resetAllData(includeNomor);
+      await resetAllData({ includeNomor, keepPengeluaranKas });
       setResetOpen(false);
     } catch {
       // Handled by AppContext toast
@@ -347,7 +352,11 @@ export function Layout({ children }) {
                     aria-hidden="true"
                   />
                   <span className="hidden sm:inline">
-                    {isSyncing ? "Menyinkron..." : "Sinkronkan"}
+                    {isSyncing
+                      ? "Menyinkron..."
+                      : syncQueue.length > 0
+                        ? `Sinkronkan (${syncQueue.length})`
+                        : "Sinkronkan"}
                   </span>
                 </button>
               </div>
@@ -357,6 +366,39 @@ export function Layout({ children }) {
           {/* Page Content */}
           <main className="flex-1 px-3 pt-2 pb-6 lg:px-6 max-w-5xl w-full mx-auto">
             <EnvBanner />
+            {usingOfflineFallback && (
+              <div className="glass-card border-amber-200/90 bg-amber-50/75 px-3 py-2 mb-2.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-900">
+                <span className="font-medium">
+                  Mode Offline — menampilkan data tersimpan terakhir
+                </span>
+                <button
+                  type="button"
+                  onClick={() => fetchBootstrap()}
+                  disabled={isSyncing}
+                  className="btn-secondary h-7 px-2.5 text-[11px] shrink-0"
+                >
+                  {isSyncing ? "Memuat..." : "Coba Muat Ulang"}
+                </button>
+              </div>
+            )}
+            {isOnline && syncQueue.length > 0 && (
+              <div className="glass-card border-violet-200/90 bg-violet-50/80 px-3 py-2 mb-2.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-violet-900">
+                <span className="font-medium">
+                  {syncQueue.length} perubahan lokal siap dikirim ke Google
+                  Sheets.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => processSyncQueue()}
+                  disabled={isSyncing}
+                  className="btn-primary h-7 px-2.5 text-[11px] shrink-0"
+                >
+                  {isSyncing
+                    ? "Menyinkron..."
+                    : `Sinkronkan (${syncQueue.length})`}
+                </button>
+              </div>
+            )}
             <div key={activeTab} className="animate-fade-in-up">
               {children}
             </div>
@@ -404,87 +446,209 @@ export function Layout({ children }) {
 
       <SyncQueueDrawer open={queueOpen} onClose={() => setQueueOpen(false)} />
 
-      {/* Security Confirmation Modal for Reset All Data */}
+      {/* Dual-Mode 2-Step Reset All Data Modal */}
       <Modal
         open={resetOpen}
         onClose={() => !resetting && setResetOpen(false)}
         maxWidth="max-w-md"
         ariaLabelledBy="reset-all-data-title"
       >
-        <div className="p-5 sm:p-6">
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 rounded-xl bg-rose-100 text-rose-600 shrink-0">
-              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+        <div className="p-4 sm:p-5">
+          <div className="flex items-start gap-2.5 mb-3">
+            <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+              <AlertTriangle className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
               <h3
                 id="reset-all-data-title"
-                className="text-lg font-bold text-slate-800"
+                className="text-sm sm:text-base font-bold text-slate-800"
               >
-                Reset Semua Data Operasional
+                {resetStep === 1
+                  ? "Pilih Mode Reset Data"
+                  : "Konfirmasi Reset Data"}
               </h3>
-              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Tindakan ini menandai seluruh data di sheet{" "}
-                <strong>TRANSAKSI</strong>, <strong>MUTASI_KAS</strong>,{" "}
-                <strong>BON</strong>, dan <strong>PEMBAYARAN_BON</strong>{" "}
-                sebagai terhapus (soft-delete) di Google Sheets serta
-                mengosongkan cache lokal dan antrean sinkronisasi. Data master
-                modal awal di sheet <strong>MASTER</strong> tetap aman.
+              <p className="text-[11px] text-slate-500">
+                Langkah {resetStep} dari 2 • Reset operasional Google Sheets
+                &amp; cache lokal
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleConfirmReset} className="mt-4 space-y-4">
-            <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeNomor}
-                onChange={(e) => setIncludeNomor(e.target.checked)}
-                className="w-4 h-4 accent-rose-600 rounded"
-              />
-              <span>Ikut hapus data Buku Nomor (DATA_NOMOR)</span>
-            </label>
-
-            <div>
-              <label
-                htmlFor="reset-confirm-input"
-                className="block text-xs font-semibold text-slate-600 mb-1.5"
+          {resetStep === 1 ? (
+            <div className="space-y-3">
+              <div
+                className="space-y-2"
+                role="radiogroup"
+                aria-label="Pilih mode reset data"
               >
-                Ketik{" "}
-                <span className="font-mono font-bold text-rose-600">RESET</span>{" "}
-                untuk melanjutkan
+                <button
+                  type="button"
+                  onClick={() => setKeepPengeluaranKas(false)}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    !keepPengeluaranKas
+                      ? "bg-rose-50/80 border-rose-400 ring-1 ring-rose-300"
+                      : "bg-white/80 border-violet-200/80 hover:bg-violet-50/50"
+                  }`}
+                >
+                  <p className="text-xs font-bold text-slate-900">
+                    1. Hapus All Data (Semua Data Jadi 0)
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                    Menghapus seluruh Transaksi, Buku Bon, Pembayaran Bon,
+                    Modal/Topup, dan Pengeluaran Kas/StartUp. Semua saldo
+                    kembali ke <strong>Rp 0</strong>.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setKeepPengeluaranKas(true)}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    keepPengeluaranKas
+                      ? "bg-amber-50/85 border-amber-400 ring-1 ring-amber-300"
+                      : "bg-white/80 border-violet-200/80 hover:bg-violet-50/50"
+                  }`}
+                >
+                  <p className="text-xs font-bold text-slate-900">
+                    2. Hapus All Data Tanpa Pengeluaran Kas (Pertahankan Dana
+                    StartUp)
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                    Menghapus Transaksi, Buku Bon, Pembayaran Bon, dan
+                    Modal/Topup, tetapi{" "}
+                    <strong>
+                      tetap menyimpan catatan Pengeluaran Kas &amp; Dana
+                      Pengeluaran Awal / StartUp
+                    </strong>
+                    .
+                  </p>
+                </button>
+              </div>
+
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeNomor}
+                  onChange={(e) => setIncludeNomor(e.target.checked)}
+                  className="w-4 h-4 accent-rose-600 rounded"
+                />
+                <span>Ikut hapus data Buku Nomor (DATA_NOMOR)</span>
               </label>
-              <input
-                id="reset-confirm-input"
-                type="text"
-                value={resetConfirmText}
-                onChange={(e) =>
-                  setResetConfirmText(e.target.value.toUpperCase())
-                }
-                placeholder="RESET"
-                autoComplete="off"
-                className="glass-input font-mono uppercase"
-              />
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={resetting}
-                onClick={() => setResetOpen(false)}
-                className="btn-secondary"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={resetConfirmText.trim() !== "RESET" || resetting}
-                className="btn-primary bg-rose-600 hover:bg-rose-700 disabled:opacity-50"
-              >
-                {resetting ? "Mereset..." : "Ya, Reset Data"}
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResetOpen(false)}
+                  className="btn-secondary"
+                >
+                  Tidak, Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetConfirmText("");
+                    setResetStep(2);
+                  }}
+                  className="btn-primary"
+                >
+                  Lanjut Konfirmasi →
+                </button>
+              </div>
             </div>
-          </form>
+          ) : (
+            <form
+              onSubmit={handleConfirmReset}
+              className="space-y-3 animate-fade-in-up"
+            >
+              <div className="rounded-xl border border-rose-200 bg-rose-50/65 p-3 space-y-2 text-[11px] text-slate-700">
+                <div>
+                  <p className="font-bold text-rose-800">
+                    Yang akan dihapus (soft-delete):
+                  </p>
+                  <p className="mt-0.5">
+                    Transaksi, Buku Bon, Pembayaran Bon, Modal/Topup
+                    {!keepPengeluaranKas
+                      ? ", Pengeluaran Kas & Dana StartUp"
+                      : ""}
+                    {includeNomor ? ", Buku Nomor (DATA_NOMOR)" : ""}.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-emerald-800">Yang tetap aman:</p>
+                  <p className="mt-0.5">
+                    Data <strong>MASTER</strong>
+                    {!includeNomor ? ", Buku Nomor" : ""}
+                    {keepPengeluaranKas
+                      ? ", serta Pengeluaran Kas & Dana StartUp"
+                      : ""}
+                    .
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-800">
+                    Dampak ke saldo &amp; laporan:
+                  </p>
+                  <p className="mt-0.5">
+                    {keepPengeluaranKas
+                      ? "Saldo Cash & Digital dihitung ulang hanya dari sisa Pengeluaran Kas & StartUp yang dipertahankan."
+                      : "Semua saldo Cash & Digital kembali menjadi Rp 0 dan seluruh ringkasan direset."}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="reset-confirm-input"
+                    className="block text-[11px] font-semibold text-slate-600"
+                  >
+                    Ketik{" "}
+                    <span className="font-mono font-bold text-rose-600">
+                      RESET
+                    </span>{" "}
+                    untuk melanjutkan
+                  </label>
+                  <button
+                    type="button"
+                    disabled={resetting}
+                    onClick={() => setResetStep(1)}
+                    className="text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
+                  >
+                    ← Ubah Mode
+                  </button>
+                </div>
+                <input
+                  id="reset-confirm-input"
+                  type="text"
+                  value={resetConfirmText}
+                  onChange={(e) =>
+                    setResetConfirmText(e.target.value.toUpperCase())
+                  }
+                  placeholder="RESET"
+                  autoComplete="off"
+                  className="glass-input font-mono uppercase"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => setResetOpen(false)}
+                  className="btn-secondary"
+                >
+                  Tidak, Batalkan
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetConfirmText.trim() !== "RESET" || resetting}
+                  className="btn-danger disabled:opacity-50"
+                >
+                  {resetting ? "Mereset..." : "Iya, Reset Sekarang"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </Modal>
     </div>

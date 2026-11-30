@@ -1,35 +1,31 @@
 import { Component } from "react";
-import { AlertTriangle, Copy, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, RefreshCw, RotateCcw } from "lucide-react";
 import { clearLocalCache } from "../db/localDb.js";
 
 export class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null, copied: false };
+    this.state = { hasError: false, resetting: false };
   }
 
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error };
+  static getDerivedStateFromError() {
+    return { hasError: true };
   }
 
-  componentDidCatch(error, info) {
-    console.error("ErrorBoundary caught:", error, info);
-  }
-
-  handleCopy = async () => {
-    try {
-      const msg = `${this.state.error?.name || "Error"}: ${this.state.error?.message || ""}\n${this.state.error?.stack || ""}`;
-      await navigator.clipboard.writeText(msg);
-      this.setState({ copied: true });
-      setTimeout(() => this.setState({ copied: false }), 2500);
-    } catch {
-      // Clipboard might be blocked
-    }
+  handleReload = () => {
+    window.location.reload();
   };
 
-  handleResetCache = async () => {
-    await clearLocalCache();
-    window.location.reload();
+  handleResetLocalCache = async () => {
+    if (this.state.resetting) return;
+    this.setState({ resetting: true });
+    try {
+      await clearLocalCache();
+    } catch {
+      // Ignore IndexedDB error and reload anyway
+    } finally {
+      window.location.reload();
+    }
   };
 
   render() {
@@ -38,52 +34,37 @@ export class ErrorBoundary extends Component {
     }
 
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="glass-card max-w-lg w-full p-6 sm:p-8 animate-scale-in">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-slate-800">
-                Terjadi Kesalahan Aplikasi
-              </h1>
-              <p className="text-sm text-slate-500">
-                Tampilan mengalami gangguan tak terduga.
-              </p>
-            </div>
+      <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#faf8ff] via-[#f3efff] to-[#eef2ff]">
+        <div className="glass-card max-w-md w-full p-5 space-y-4 text-center">
+          <div className="w-11 h-11 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
           </div>
-
-          <div className="rounded-xl bg-slate-900/5 border border-slate-200/80 p-3.5 mb-5">
-            <p className="text-xs font-mono text-rose-700 break-words">
-              {this.state.error?.message || "Unknown runtime error"}
+          <div className="space-y-1">
+            <h1 className="text-base font-bold text-slate-800">
+              Terjadi Gangguan Tampilan
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Data Anda di Google Sheets tetap aman. Muat ulang halaman atau
+              reset cache lokal browser jika tampilan belum pulih.
             </p>
           </div>
-
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={this.handleReload}
               className="btn-primary flex-1"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
-              Muat Ulang
+              Muat Ulang Halaman
             </button>
             <button
               type="button"
-              onClick={this.handleCopy}
-              className="btn-secondary"
+              onClick={this.handleResetLocalCache}
+              disabled={this.state.resetting}
+              className="btn-secondary flex-1"
             >
-              <Copy className="w-4 h-4" aria-hidden="true" />
-              {this.state.copied ? "Tersalin" : "Copy Detail"}
-            </button>
-            <button
-              type="button"
-              onClick={this.handleResetCache}
-              className="btn-secondary text-rose-600"
-            >
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-              Reset Cache Lokal
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              {this.state.resetting ? "Mereset..." : "Reset Cache Lokal"}
             </button>
           </div>
         </div>

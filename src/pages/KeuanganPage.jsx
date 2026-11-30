@@ -1,22 +1,555 @@
 import { useMemo, useState } from "react";
-import { Check, ReceiptText, Search, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Pencil,
+  ReceiptText,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { DateRangeFilter } from "../components/DateRangeFilter.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
+import { Modal } from "../components/Modal.jsx";
+import { PayBonEditModal } from "../components/PayBonEditModal.jsx";
 import { useApp } from "../context/appContextObj.js";
 import {
   computeDailyClosingBalances,
+  extractTimeInput,
   formatDateHeader,
   formatDateTime,
   formatRupiah,
   formatTimeShort,
   getDateRangeBounds,
   isDateKeyInRange,
-  toLocalDateKey,
+  todayDateInput,
+  toDateKey,
 } from "../utils/format.js";
 
+function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
+  const { mutate } = useApp();
+  const [tanggal, setTanggal] = useState(
+    () => toDateKey(trx.TIMESTAMP) || todayDateInput(),
+  );
+  const [jam, setJam] = useState(() => extractTimeInput(trx.TIMESTAMP));
+  const [namaLayanan, setNamaLayanan] = useState(() => trx.NAMA_LAYANAN || "");
+  const [nominalProduk, setNominalProduk] = useState(() =>
+    String(Number(trx.NOMINAL_PRODUK) || 0),
+  );
+  const [mutasiCash, setMutasiCash] = useState(() =>
+    String(Number(trx.MUTASI_CASH) || 0),
+  );
+  const [mutasiSaldo, setMutasiSaldo] = useState(() =>
+    String(Number(trx.MUTASI_SALDO) || 0),
+  );
+  const [feeCash, setFeeCash] = useState(() =>
+    String(Number(trx.FEE_CASH) || 0),
+  );
+  const [feeSaldo, setFeeSaldo] = useState(() =>
+    String(Number(trx.FEE_SALDO) || 0),
+  );
+  const [statusBayar, setStatusBayar] = useState(() =>
+    trx.STATUS_BAYAR === "BON" ? "BON" : "LUNAS",
+  );
+  const [nominalTagihan, setNominalTagihan] = useState(() =>
+    String(
+      Number(linkedBon?.NOMINAL_TAGIHAN) ||
+        (Number(trx.NOMINAL_PRODUK) || 0) + (Number(trx.FEE_CASH) || 0),
+    ),
+  );
+  const [jatuhTempo, setJatuhTempo] = useState(
+    () => toDateKey(linkedBon?.JATUH_TEMPO) || "",
+  );
+  const [namaPelanggan, setNamaPelanggan] = useState(() =>
+    trx.NAMA_PELANGGAN && trx.NAMA_PELANGGAN !== "Umum"
+      ? trx.NAMA_PELANGGAN
+      : "",
+  );
+  const [nomorTujuan, setNomorTujuan] = useState(() => trx.NOMOR_TUJUAN || "");
+  const [catatan, setCatatan] = useState(() => trx.CATATAN || "");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+
+  const restoreCash = -(Number(trx.MUTASI_CASH) || 0);
+  const restoreSaldo = -(Number(trx.MUTASI_SALDO) || 0);
+
+  const formatSignedRestore = (val) =>
+    `${val > 0 ? "+" : ""}${formatRupiah(val)}`;
+
+  const handleConfirmCancelTrx = async () => {
+    if (canceling || submitting) return;
+    setCanceling(true);
+    try {
+      await mutate(
+        "soft_delete",
+        { sheet: "TRANSAKSI", id: trx.ID_TRANSAKSI },
+        "Transaksi dibatalkan & saldo berhasil dipulihkan.",
+      );
+      onClose();
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setCanceling(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting || canceling) return;
+    const numProduk = Number(nominalProduk);
+    const numMutCash = Number(mutasiCash);
+    const numMutSaldo = Number(mutasiSaldo);
+    const numFeeCash = Number(feeCash);
+    const numFeeSaldo = Number(feeSaldo);
+
+    if (!tanggal) return setError("Tanggal wajib diisi.");
+    if (!namaLayanan.trim()) return setError("Jenis layanan wajib dipilih.");
+    if (!Number.isFinite(numProduk) || numProduk <= 0) {
+      return setError("Nominal produk harus lebih dari 0.");
+    }
+    if (statusBayar === "BON" && !namaPelanggan.trim()) {
+      return setError("Nama pelanggan wajib diisi untuk transaksi BON.");
+    }
+
+    setSubmitting(true);
+    setError("");
+    try {
+      const normalizedJam = /^\d{2}:\d{2}$/.test(jam)
+        ? `${jam}:00`
+        : jam || "00:00:00";
+      await mutate(
+        "update_transaksi",
+        {
+          id_transaksi: trx.ID_TRANSAKSI,
+          timestamp: `${tanggal} ${normalizedJam}`,
+          nama_layanan: namaLayanan,
+          nama_sumber: trx.NAMA_SUMBER || "Orderkuota",
+          nama_pelanggan: namaPelanggan.trim() || "Umum",
+          nomor_tujuan: nomorTujuan.trim(),
+          nominal_produk: numProduk,
+          arah_mutasi: trx.ARAH_MUTASI || "KELUAR_SALDO",
+          mutasi_cash: Number.isFinite(numMutCash) ? numMutCash : 0,
+          mutasi_saldo: Number.isFinite(numMutSaldo) ? numMutSaldo : 0,
+          fee_cash: Number.isFinite(numFeeCash) ? numFeeCash : 0,
+          fee_saldo: Number.isFinite(numFeeSaldo) ? numFeeSaldo : 0,
+          status_bayar: statusBayar,
+          nominal_tagihan:
+            statusBayar === "BON"
+              ? Math.max(
+                  1,
+                  Number(nominalTagihan) ||
+                    numProduk + (Number.isFinite(numFeeCash) ? numFeeCash : 0),
+                )
+              : 0,
+          jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
+          catatan: catatan.trim(),
+        },
+        "Transaksi berhasil diperbarui.",
+      );
+      onClose();
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const serviceOptions = layananList.some((l) => l.NAMA_NILAI === namaLayanan)
+    ? layananList
+    : [{ KODE: "CURRENT", NAMA_NILAI: namaLayanan }, ...layananList];
+
+  return (
+    <div className="p-4 sm:p-5 max-h-[88vh] overflow-y-auto">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h2
+            id="edit-trx-title"
+            className="text-sm sm:text-base font-bold text-slate-800"
+          >
+            Edit Transaksi
+          </h2>
+          <p className="text-[10px] font-mono text-slate-400">
+            {trx.ID_TRANSAKSI}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={submitting || canceling}
+          aria-label="Tutup modal"
+          className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {confirmCancel ? (
+        <div className="space-y-3 animate-fade-in-up">
+          <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-3.5 space-y-2.5 text-xs text-rose-950">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-bold text-slate-900">
+                  Batalkan &amp; Hapus Transaksi Ini?
+                </p>
+                <p className="text-slate-700 leading-relaxed">
+                  Transaksi ini akan dihapus bersih dari Riwayat agar pembukuan
+                  tidak membingungkan.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-white/90 border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums text-[11px]">
+              <p className="font-sans text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Pratinjau Pemulihan Saldo:
+              </p>
+              <p className="text-slate-800">
+                Cash kembali:{" "}
+                <strong
+                  className={
+                    restoreCash >= 0 ? "text-emerald-700" : "text-rose-700"
+                  }
+                >
+                  {formatSignedRestore(restoreCash)}
+                </strong>
+              </p>
+              <p className="text-slate-800">
+                Saldo Digital kembali:{" "}
+                <strong
+                  className={
+                    restoreSaldo >= 0 ? "text-emerald-700" : "text-rose-700"
+                  }
+                >
+                  {formatSignedRestore(restoreSaldo)}
+                </strong>
+              </p>
+              {trx.STATUS_BAYAR === "BON" && (
+                <p className="font-sans text-[11px] font-semibold text-amber-800 pt-0.5">
+                  Tagihan BON terkait juga ikut dibatalkan.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmCancel(false)}
+              disabled={canceling}
+              className="btn-secondary"
+            >
+              Tidak, Kembali
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmCancelTrx}
+              disabled={canceling}
+              className="btn-danger"
+            >
+              {canceling ? "Memproses..." : "Iya, Batalkan & Pulihkan Saldo"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label
+                htmlFor="etrx-tgl"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Tanggal
+              </label>
+              <input
+                id="etrx-tgl"
+                type="date"
+                value={tanggal}
+                onChange={(e) => setTanggal(e.target.value)}
+                className="glass-input"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="etrx-jam"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Jam
+              </label>
+              <input
+                id="etrx-jam"
+                type="time"
+                step="1"
+                value={jam}
+                onChange={(e) => setJam(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label
+                htmlFor="etrx-layanan"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Jenis Layanan
+              </label>
+              <select
+                id="etrx-layanan"
+                value={namaLayanan}
+                onChange={(e) => setNamaLayanan(e.target.value)}
+                className="glass-input"
+              >
+                {serviceOptions.map((l) => (
+                  <option key={l.KODE} value={l.NAMA_NILAI}>
+                    {l.NAMA_NILAI}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="etrx-nominal"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Nominal Produk
+              </label>
+              <input
+                id="etrx-nominal"
+                type="number"
+                min="0"
+                value={nominalProduk}
+                onChange={(e) => setNominalProduk(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label
+                htmlFor="etrx-mcash"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Mutasi Cash
+              </label>
+              <input
+                id="etrx-mcash"
+                type="number"
+                value={mutasiCash}
+                onChange={(e) => setMutasiCash(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="etrx-msaldo"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Mutasi Saldo
+              </label>
+              <input
+                id="etrx-msaldo"
+                type="number"
+                value={mutasiSaldo}
+                onChange={(e) => setMutasiSaldo(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label
+                htmlFor="etrx-fcash"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Fee Cash
+              </label>
+              <input
+                id="etrx-fcash"
+                type="number"
+                min="0"
+                value={feeCash}
+                onChange={(e) => setFeeCash(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="etrx-fsaldo"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Fee Saldo
+              </label>
+              <input
+                id="etrx-fsaldo"
+                type="number"
+                min="0"
+                value={feeSaldo}
+                onChange={(e) => setFeeSaldo(e.target.value)}
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold text-slate-600 mb-1">
+              Status Pembayaran
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {["LUNAS", "BON"].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusBayar(st)}
+                  className={`h-9 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    statusBayar === st
+                      ? st === "LUNAS"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-amber-500 text-white border-amber-500"
+                      : "bg-white/80 text-slate-700 border-violet-200/80"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {statusBayar === "BON" && (
+            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-amber-50/75 border border-amber-200">
+              <div>
+                <label
+                  htmlFor="etrx-tagihan"
+                  className="block text-[11px] font-semibold text-amber-900 mb-1"
+                >
+                  Tagihan Bon
+                </label>
+                <input
+                  id="etrx-tagihan"
+                  type="number"
+                  min="1"
+                  value={nominalTagihan}
+                  onChange={(e) => setNominalTagihan(e.target.value)}
+                  className="glass-input font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="etrx-tempo"
+                  className="block text-[11px] font-semibold text-amber-900 mb-1"
+                >
+                  Jatuh Tempo
+                </label>
+                <input
+                  id="etrx-tempo"
+                  type="date"
+                  value={jatuhTempo}
+                  onChange={(e) => setJatuhTempo(e.target.value)}
+                  className="glass-input"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label
+                htmlFor="etrx-pelanggan"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Nama Pelanggan {statusBayar === "BON" ? "*" : ""}
+              </label>
+              <input
+                id="etrx-pelanggan"
+                type="text"
+                value={namaPelanggan}
+                onChange={(e) => setNamaPelanggan(e.target.value)}
+                placeholder="Umum / Nama"
+                className="glass-input"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="etrx-nomor"
+                className="block text-[11px] font-semibold text-slate-600 mb-1"
+              >
+                Nomor Tujuan
+              </label>
+              <input
+                id="etrx-nomor"
+                type="text"
+                value={nomorTujuan}
+                onChange={(e) => setNomorTujuan(e.target.value)}
+                placeholder="08xx / ID PLN"
+                className="glass-input font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="etrx-catatan"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Catatan
+            </label>
+            <input
+              id="etrx-catatan"
+              type="text"
+              value={catatan}
+              onChange={(e) => setCatatan(e.target.value)}
+              placeholder="Keterangan transaksi"
+              className="glass-input"
+            />
+          </div>
+
+          {error && (
+            <p className="text-xs text-rose-600 font-medium">{error}</p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="btn-secondary"
+            >
+              Batal
+            </button>
+            <button type="submit" disabled={submitting} className="btn-primary">
+              {submitting ? "Menyimpan..." : "Simpan Perubahan"}
+            </button>
+          </div>
+
+          <div className="border-t border-rose-100 pt-3 mt-4 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-rose-700">
+              Transaksi Salah / Tidak Jadi?
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfirmCancel(true)}
+              disabled={submitting}
+              className="btn-secondary h-8 px-2.5 text-[11px] text-rose-700 border-rose-200 hover:bg-rose-50 shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Batalkan &amp; Hapus Transaksi
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function KeuanganPage() {
-  const { snapshot, mutate, addToast } = useApp();
+  const { snapshot, layananList, mutate, addToast } = useApp();
 
   const [datePreset, setDatePreset] = useState("ALL");
   const [customFrom, setCustomFrom] = useState("");
@@ -25,67 +558,180 @@ export function KeuanganPage() {
   const [copiedReceiptId, setCopiedReceiptId] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editTrxTarget, setEditTrxTarget] = useState(null);
+  const [editPayTarget, setEditPayTarget] = useState(null);
 
   const activeTrx = useMemo(
     () => (snapshot.transaksi || []).filter((t) => t.DIHAPUS !== "YA"),
     [snapshot.transaksi],
   );
 
+  const bonMap = useMemo(() => {
+    const map = new Map();
+    for (const b of snapshot.bon || []) {
+      if (b.DIHAPUS === "YA") continue;
+      map.set(b.ID_BON, b);
+    }
+    return map;
+  }, [snapshot.bon]);
+
+  const activePayBonItems = useMemo(() => {
+    const items = [];
+    const seenIds = new Set();
+
+    for (const p of snapshot.pembayaran_bon || []) {
+      if (p.DIHAPUS === "YA") continue;
+      seenIds.add(p.ID_PEMBAYARAN);
+      const bon = bonMap.get(p.ID_BON);
+      const nominal = Number(p.NOMINAL_BAYAR) || 0;
+      const metode = p.METODE_BAYAR === "SALDO" ? "SALDO" : "CASH";
+      items.push({
+        kind: "PAY_BON",
+        key: `PAY-${p.ID_PEMBAYARAN}`,
+        TIMESTAMP: p.TIMESTAMP,
+        customerName: bon?.NAMA_PELANGGAN || "",
+        ID_BON: p.ID_BON,
+        ID_PEMBAYARAN: p.ID_PEMBAYARAN,
+        NOMINAL_BAYAR: nominal,
+        METODE_BAYAR: metode,
+        CATATAN: p.CATATAN || "",
+        rawPayment: p,
+      });
+    }
+
+    // Fallback for any PEMBAYARAN_BON mutasi_kas rows without a matching pembayaran_bon entry
+    for (const m of snapshot.mutasi_kas || []) {
+      if (m.DIHAPUS === "YA" || m.KATEGORI_MUTASI !== "PEMBAYARAN_BON")
+        continue;
+      const linkedByRef = m.REFERENSI_ID && seenIds.has(m.REFERENSI_ID);
+      const linkedById = Array.from(seenIds).some(
+        (pid) => m.ID_MUTASI === `MTS-${pid}`,
+      );
+      if (linkedByRef || linkedById) continue;
+      const nominal = Number(m.NOMINAL_MUTASI) || 0;
+      const metode = m.JENIS_ASET === "SALDO" ? "SALDO" : "CASH";
+      items.push({
+        kind: "PAY_BON",
+        key: `MTS-${m.ID_MUTASI}`,
+        TIMESTAMP: m.TIMESTAMP,
+        customerName: "",
+        ID_BON: m.REFERENSI_ID || "",
+        ID_MUTASI: m.ID_MUTASI,
+        NOMINAL_BAYAR: nominal,
+        METODE_BAYAR: metode,
+        CATATAN: m.KETERANGAN || "",
+        isOrphanMutasi: true,
+        rawPayment: { ...m, isOrphanMutasi: true },
+      });
+    }
+
+    return items;
+  }, [snapshot.pembayaran_bon, snapshot.mutasi_kas, bonMap]);
+
   const dateBounds = useMemo(
     () => getDateRangeBounds(datePreset, customFrom, customTo),
     [datePreset, customFrom, customTo],
   );
 
-  const filteredTrx = useMemo(() => {
+  const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return activeTrx.filter((t) => {
-      if (datePreset !== "ALL") {
-        const key = toLocalDateKey(t.TIMESTAMP);
-        if (!isDateKeyInRange(key, dateBounds)) return false;
+    const list = [];
+
+    for (const t of activeTrx) {
+      if (
+        datePreset !== "ALL" &&
+        !isDateKeyInRange(toDateKey(t.TIMESTAMP), dateBounds)
+      ) {
+        continue;
       }
-      if (!q) return true;
-      return (
-        String(t.NAMA_LAYANAN || "")
-          .toLowerCase()
-          .includes(q) ||
-        String(t.NAMA_PELANGGAN || "")
-          .toLowerCase()
-          .includes(q) ||
-        String(t.CATATAN || "")
-          .toLowerCase()
-          .includes(q) ||
-        String(t.NOMOR_TUJUAN || "")
-          .toLowerCase()
-          .includes(q)
-      );
-    });
-  }, [activeTrx, datePreset, dateBounds, searchQuery]);
+      if (q) {
+        const match =
+          String(t.NAMA_LAYANAN || "")
+            .toLowerCase()
+            .includes(q) ||
+          String(t.NAMA_PELANGGAN || "")
+            .toLowerCase()
+            .includes(q) ||
+          String(t.CATATAN || "")
+            .toLowerCase()
+            .includes(q) ||
+          String(t.NOMOR_TUJUAN || "")
+            .toLowerCase()
+            .includes(q);
+        if (!match) continue;
+      }
+      list.push({
+        kind: "TRX",
+        key: `TRX-${t.ID_TRANSAKSI}`,
+        TIMESTAMP: t.TIMESTAMP,
+        trx: t,
+      });
+    }
+
+    for (const p of activePayBonItems) {
+      if (
+        datePreset !== "ALL" &&
+        !isDateKeyInRange(toDateKey(p.TIMESTAMP), dateBounds)
+      ) {
+        continue;
+      }
+      if (q) {
+        const match =
+          "bayar bon pelunasan".includes(q) ||
+          p.customerName.toLowerCase().includes(q) ||
+          String(p.ID_BON || "")
+            .toLowerCase()
+            .includes(q) ||
+          p.CATATAN.toLowerCase().includes(q);
+        if (!match) continue;
+      }
+      list.push(p);
+    }
+
+    return list.sort((a, b) =>
+      String(b.TIMESTAMP || "").localeCompare(String(a.TIMESTAMP || "")),
+    );
+  }, [activeTrx, activePayBonItems, datePreset, dateBounds, searchQuery]);
 
   const subtotal = useMemo(() => {
+    let count = 0;
     let omzet = 0;
     let fee = 0;
-    for (const t of filteredTrx) {
-      omzet += Number(t.NOMINAL_PRODUK) || 0;
-      fee += Number(t.TOTAL_FEE) || 0;
+    for (const item of filteredEntries) {
+      if (item.kind !== "TRX") continue;
+      count++;
+      omzet += Number(item.trx.NOMINAL_PRODUK) || 0;
+      fee += Number(item.trx.TOTAL_FEE) || 0;
     }
-    return { count: filteredTrx.length, omzet, fee };
-  }, [filteredTrx]);
+    return { count, omzet, fee };
+  }, [filteredEntries]);
 
-  // WHY: Compute cumulative end-of-day Cash & Saldo across ALL active rows first so date-range filters never skew closing balances.
+  // WHY: Anchor closing balances backward from official ringkasan across ALL active sheets so BAYAR BON-only dates never fall back to 0.
   const closingBalanceByDate = useMemo(
-    () => computeDailyClosingBalances(activeTrx, snapshot.mutasi_kas || []),
-    [activeTrx, snapshot.mutasi_kas],
+    () =>
+      computeDailyClosingBalances({
+        transaksi: activeTrx,
+        mutasi_kas: snapshot.mutasi_kas || [],
+        pembayaran_bon: snapshot.pembayaran_bon || [],
+        ringkasan: snapshot.ringkasan || {},
+      }),
+    [
+      activeTrx,
+      snapshot.mutasi_kas,
+      snapshot.pembayaran_bon,
+      snapshot.ringkasan,
+    ],
   );
 
-  // WHY: Sum MUTASI + FEE per date to mirror the Google Sheets RINGKASAN net cash/saldo accounting formula.
+  // WHY: Group both TRANSAKSI and BAYAR BON chronologically per date while computing daily net Cash/Saldo/Fee.
   const groupedByDate = useMemo(() => {
     const groups = new Map();
-    for (const t of filteredTrx) {
-      const dateKey = toLocalDateKey(t.TIMESTAMP) || "LAINNYA";
+    for (const entry of filteredEntries) {
+      const dateKey = toDateKey(entry.TIMESTAMP) || "LAINNYA";
       if (!groups.has(dateKey)) {
         const closing = closingBalanceByDate.get(dateKey) || {
-          cashAkhirHari: 0,
-          saldoAkhirHari: 0,
+          cashAkhir: 0,
+          saldoAkhir: 0,
         };
         groups.set(dateKey, {
           dateKey,
@@ -93,22 +739,29 @@ export function KeuanganPage() {
           totalFee: 0,
           netCash: 0,
           netSaldo: 0,
-          cashAkhirHari: closing.cashAkhirHari,
-          saldoAkhirHari: closing.saldoAkhirHari,
+          cashAkhir: closing.cashAkhir,
+          saldoAkhir: closing.saldoAkhir,
         });
       }
       const g = groups.get(dateKey);
-      g.items.push(t);
-      g.totalFee += Number(t.TOTAL_FEE) || 0;
-      g.netCash += (Number(t.MUTASI_CASH) || 0) + (Number(t.FEE_CASH) || 0);
-      g.netSaldo += (Number(t.MUTASI_SALDO) || 0) + (Number(t.FEE_SALDO) || 0);
+      g.items.push(entry);
+      if (entry.kind === "TRX") {
+        const t = entry.trx;
+        g.totalFee += Number(t.TOTAL_FEE) || 0;
+        g.netCash += (Number(t.MUTASI_CASH) || 0) + (Number(t.FEE_CASH) || 0);
+        g.netSaldo +=
+          (Number(t.MUTASI_SALDO) || 0) + (Number(t.FEE_SALDO) || 0);
+      } else {
+        if (entry.METODE_BAYAR === "SALDO") g.netSaldo += entry.NOMINAL_BAYAR;
+        else g.netCash += entry.NOMINAL_BAYAR;
+      }
     }
     return Array.from(groups.values()).sort((a, b) => {
       if (a.dateKey === "LAINNYA") return 1;
       if (b.dateKey === "LAINNYA") return -1;
       return b.dateKey.localeCompare(a.dateKey);
     });
-  }, [filteredTrx, closingBalanceByDate]);
+  }, [filteredEntries, closingBalanceByDate]);
 
   const handleCopyReceipt = async (t) => {
     const lines = [
@@ -140,11 +793,27 @@ export function KeuanganPage() {
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
-      await mutate(
-        "soft_delete",
-        { sheet: "TRANSAKSI", id: deleteTarget.ID_TRANSAKSI },
-        "Transaksi dihapus.",
-      );
+      if (deleteTarget.kind === "PAY_BON") {
+        if (deleteTarget.isOrphanMutasi) {
+          await mutate(
+            "soft_delete",
+            { sheet: "MUTASI_KAS", id: deleteTarget.ID_MUTASI },
+            "Catatan pembayaran bon dihapus.",
+          );
+        } else {
+          await mutate(
+            "soft_delete",
+            { sheet: "PEMBAYARAN_BON", id: deleteTarget.ID_PEMBAYARAN },
+            "Pembayaran bon dibatalkan & saldo dikembalikan.",
+          );
+        }
+      } else {
+        await mutate(
+          "soft_delete",
+          { sheet: "TRANSAKSI", id: deleteTarget.trx.ID_TRANSAKSI },
+          "Transaksi dihapus.",
+        );
+      }
       setDeleteTarget(null);
     } catch {
       // Handled by AppContext
@@ -228,61 +897,18 @@ export function KeuanganPage() {
             padding="p-0"
             className="overflow-hidden"
           >
-            <div className="px-3 py-2 bg-violet-50/75 border-b border-violet-100/80 space-y-1.5 text-[11px] sm:text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-800">
+            <div className="px-3 py-2 bg-violet-50/75 border-b border-violet-100/80 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-bold text-slate-800 truncate">
                   {formatDateHeader(group.dateKey)}
                 </span>
-                <span className="font-mono tabular-nums text-slate-500">
+                <span className="px-1.5 py-0.5 rounded-full bg-white/85 border border-violet-200/70 font-mono tabular-nums text-[10px] font-semibold text-slate-600 shrink-0">
                   {group.items.length} trx
                 </span>
               </div>
-
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums font-semibold">
-                <span className="font-sans text-[10px] uppercase tracking-wide text-slate-500 font-bold">
-                  Arus Hari Ini:
-                </span>
-                <span
-                  className={
-                    group.netCash >= 0 ? "text-emerald-700" : "text-rose-600"
-                  }
-                >
-                  Cash {group.netCash > 0 ? "+" : ""}
-                  {formatRupiah(group.netCash)}
-                </span>
-                <span className="text-slate-300">•</span>
-                <span
-                  className={
-                    group.netSaldo >= 0 ? "text-emerald-700" : "text-rose-600"
-                  }
-                >
-                  Saldo {group.netSaldo > 0 ? "+" : ""}
-                  {formatRupiah(group.netSaldo)}
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-violet-700">
-                  Fee {formatRupiah(group.totalFee)}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-white/80 border border-violet-200/70 px-2 py-1 font-mono tabular-nums">
-                <span className="font-sans px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold uppercase tracking-wide">
-                  Akhir Hari
-                </span>
-                <span className="text-slate-700 font-semibold">
-                  Cash Akhir:{" "}
-                  <strong className="text-slate-900">
-                    {formatRupiah(group.cashAkhirHari)}
-                  </strong>
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-slate-700 font-semibold">
-                  Saldo Akhir:{" "}
-                  <strong className="text-slate-900">
-                    {formatRupiah(group.saldoAkhirHari)}
-                  </strong>
-                </span>
-              </div>
+              <span className="font-mono tabular-nums font-bold text-violet-700 shrink-0">
+                Fee {formatRupiah(group.totalFee)}
+              </span>
             </div>
 
             <div className="overflow-x-auto">
@@ -303,7 +929,86 @@ export function KeuanganPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-violet-100/70">
-                  {group.items.map((t) => {
+                  {group.items.map((entry) => {
+                    if (entry.kind === "PAY_BON") {
+                      const isSaldo = entry.METODE_BAYAR === "SALDO";
+                      const subParts = [
+                        formatTimeShort(entry.TIMESTAMP),
+                        entry.ID_BON || "",
+                        entry.CATATAN || "",
+                      ].filter(Boolean);
+
+                      return (
+                        <tr
+                          key={entry.key}
+                          className="bg-emerald-50/25 hover:bg-emerald-50/45 transition-colors"
+                        >
+                          <td className="py-1.5 pl-2.5 pr-1.5 sm:pl-4 sm:pr-3 align-top">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <span className="font-semibold text-slate-800 text-[11px] sm:text-xs leading-tight">
+                                {entry.customerName
+                                  ? `Pelunasan — ${entry.customerName}`
+                                  : "Pelunasan Bon"}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200/80">
+                                BAYAR BON
+                              </span>
+                            </div>
+                            {subParts.length > 0 && (
+                              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                                {subParts.join(" • ")}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="py-1.5 px-1.5 sm:px-3 align-top text-right whitespace-nowrap text-[11px] sm:text-xs font-bold font-mono tabular-nums text-emerald-700">
+                            {formatRupiah(entry.NOMINAL_BAYAR)}
+                          </td>
+
+                          <td className="py-1.5 px-1.5 sm:px-3 align-top whitespace-nowrap text-[10px] sm:text-[11px] font-mono tabular-nums leading-tight">
+                            <div className="text-emerald-700 font-semibold">
+                              {isSaldo ? "S" : "C"}:+
+                              {formatRupiah(entry.NOMINAL_BAYAR)}
+                            </div>
+                          </td>
+
+                          <td className="py-1.5 px-1.5 sm:px-3 align-top whitespace-nowrap text-[10px] sm:text-[11px] font-mono text-slate-400">
+                            -
+                          </td>
+
+                          <td className="py-1.5 pl-1 pr-2 sm:pl-3 sm:pr-4 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditPayTarget(entry)}
+                                title="Edit Pembayaran Bon"
+                                aria-label={`Edit pembayaran bon ${entry.customerName || entry.ID_BON}`}
+                                className="p-1 text-slate-400 hover:text-violet-700 rounded-lg hover:bg-violet-50 transition-colors cursor-pointer"
+                              >
+                                <Pencil
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(entry)}
+                                title="Batalkan Pembayaran Bon"
+                                aria-label={`Batalkan pembayaran bon ${entry.customerName || entry.ID_BON}`}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    const t = entry.trx;
                     const cashVal = Number(t.MUTASI_CASH) || 0;
                     const saldoVal = Number(t.MUTASI_SALDO) || 0;
                     const feeCashVal = Number(t.FEE_CASH) || 0;
@@ -320,7 +1025,7 @@ export function KeuanganPage() {
 
                     return (
                       <tr
-                        key={t.ID_TRANSAKSI}
+                        key={entry.key}
                         className="hover:bg-violet-50/35 transition-colors"
                       >
                         <td className="py-1.5 pl-2.5 pr-1.5 sm:pl-4 sm:pr-3 align-top">
@@ -381,6 +1086,18 @@ export function KeuanganPage() {
                           <div className="inline-flex items-center gap-0.5">
                             <button
                               type="button"
+                              onClick={() => setEditTrxTarget(t)}
+                              title="Edit Transaksi"
+                              aria-label={`Edit transaksi ${t.NAMA_LAYANAN}`}
+                              className="p-1 text-slate-400 hover:text-violet-700 rounded-lg hover:bg-violet-50 transition-colors cursor-pointer"
+                            >
+                              <Pencil
+                                className="w-3.5 h-3.5"
+                                aria-hidden="true"
+                              />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleCopyReceipt(t)}
                               title="Salin Struk Singkat"
                               aria-label={`Salin struk transaksi ${t.NAMA_LAYANAN}`}
@@ -404,7 +1121,7 @@ export function KeuanganPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget(t)}
+                              onClick={() => setDeleteTarget(entry)}
                               aria-label={`Hapus transaksi ${t.NAMA_LAYANAN}`}
                               className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
                             >
@@ -421,19 +1138,104 @@ export function KeuanganPage() {
                 </tbody>
               </table>
             </div>
+
+            <div className="bg-violet-50/60 border-t border-violet-100/80 px-3 py-2 space-y-1 text-[11px] sm:text-xs font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+                <span className="font-sans text-[10px] uppercase tracking-wide text-slate-500 font-bold">
+                  Arus Hari Ini:
+                </span>
+                <span
+                  className={
+                    group.netCash >= 0 ? "text-emerald-700" : "text-rose-600"
+                  }
+                >
+                  Cash {group.netCash > 0 ? "+" : ""}
+                  {formatRupiah(group.netCash)}
+                </span>
+                <span className="text-slate-300">•</span>
+                <span
+                  className={
+                    group.netSaldo >= 0 ? "text-emerald-700" : "text-rose-600"
+                  }
+                >
+                  Saldo {group.netSaldo > 0 ? "+" : ""}
+                  {formatRupiah(group.netSaldo)}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
+                <span className="font-sans text-[10px] uppercase tracking-wide text-violet-700 font-bold">
+                  Saldo Akhir Hari:
+                </span>
+                <span className="text-slate-700">
+                  Cash Akhir:{" "}
+                  <strong className="text-slate-900">
+                    {formatRupiah(group.cashAkhir)}
+                  </strong>
+                </span>
+                <span className="text-slate-300">•</span>
+                <span className="text-slate-700">
+                  Saldo Akhir:{" "}
+                  <strong className="text-slate-900">
+                    {formatRupiah(group.saldoAkhir)}
+                  </strong>
+                </span>
+              </div>
+            </div>
           </GlassCard>
         ))
       )}
 
+      <Modal
+        open={Boolean(editTrxTarget)}
+        onClose={() => setEditTrxTarget(null)}
+        maxWidth="max-w-md"
+        ariaLabelledBy="edit-trx-title"
+      >
+        {editTrxTarget && (
+          <TransaksiEditForm
+            key={editTrxTarget.ID_TRANSAKSI}
+            trx={editTrxTarget}
+            linkedBon={
+              (editTrxTarget.ID_BON && bonMap.get(editTrxTarget.ID_BON)) ||
+              Array.from(bonMap.values()).find(
+                (b) => b.ID_TRANSAKSI === editTrxTarget.ID_TRANSAKSI,
+              )
+            }
+            layananList={layananList}
+            onClose={() => setEditTrxTarget(null)}
+          />
+        )}
+      </Modal>
+
+      <PayBonEditModal
+        open={Boolean(editPayTarget)}
+        payment={editPayTarget?.rawPayment || null}
+        customerName={editPayTarget?.customerName || ""}
+        onClose={() => setEditPayTarget(null)}
+      />
+
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Hapus Transaksi?"
-        message={
-          deleteTarget
-            ? `Transaksi ${deleteTarget.NAMA_LAYANAN} senilai ${formatRupiah(deleteTarget.NOMINAL_PRODUK)} akan ditandai dihapus (soft delete).`
-            : ""
+        title={
+          deleteTarget?.kind === "PAY_BON"
+            ? "Batalkan Pembayaran Bon?"
+            : "Hapus Transaksi?"
         }
-        confirmLabel="Hapus Transaksi"
+        message={
+          deleteTarget?.kind === "PAY_BON"
+            ? `Pembayaran bon senilai ${formatRupiah(deleteTarget.NOMINAL_BAYAR)} akan dibatalkan. Saldo ${
+                deleteTarget.METODE_BAYAR === "SALDO" ? "Digital" : "Cash"
+              } akan berkurang otomatis dan sisa tagihan pelanggan bertambah kembali.`
+            : deleteTarget?.trx
+              ? `Transaksi ${deleteTarget.trx.NAMA_LAYANAN} senilai ${formatRupiah(deleteTarget.trx.NOMINAL_PRODUK)} akan ditandai dihapus (soft delete).`
+              : ""
+        }
+        confirmLabel={
+          deleteTarget?.kind === "PAY_BON"
+            ? "Ya, Batalkan Pembayaran"
+            : "Hapus Transaksi"
+        }
         busy={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}

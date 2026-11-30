@@ -7,6 +7,7 @@ import {
   enqueueSyncItem,
   getCachedSnapshot,
   getSyncQueueItems,
+  partitionBatchSyncResults,
   saveCachedSnapshot,
   updateSyncItem,
 } from "../db/localDb.js";
@@ -17,6 +18,7 @@ import {
   callAppsScript,
   getEnvDiagnostics,
   resetAllData as resetAllDataApi,
+  syncBatch,
 } from "../services/api.js";
 import { createEmptySnapshot, DEFAULT_MASTER } from "../utils/schema.js";
 import { AppContext } from "./appContextObj.js";
@@ -53,6 +55,7 @@ export function AppProvider({ children }) {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [toasts, setToasts] = useState([]);
   const [serverAuthError, setServerAuthError] = useState("");
+  const [bootstrapFallback, setBootstrapFallback] = useState(false);
 
   const envDiagnostics = getEnvDiagnostics();
   const syncingRef = useRef(false);
@@ -77,10 +80,15 @@ export function AppProvider({ children }) {
 
   const fetchBootstrap = useCallback(
     async ({ silent = false } = {}) => {
-      if (!envDiagnostics.isConfigured || !navigator.onLine) return false;
+      if (!envDiagnostics.isConfigured) return false;
+      if (!navigator.onLine) {
+        setBootstrapFallback(true);
+        return false;
+      }
       try {
         const res = await callAppsScript("bootstrap", { limit: 100 });
         setServerAuthError("");
+        setBootstrapFallback(false);
         let fresh = normalizeBootstrapData(res);
 
         // WHY: Re-apply any unsynced offline mutations on top of server snapshot so pending local work is never hidden.
@@ -93,6 +101,7 @@ export function AppProvider({ children }) {
         await saveCachedSnapshot(fresh);
         return true;
       } catch (err) {
+        setBootstrapFallback(true);
         if (err instanceof ApiError && err.isUnauthorized) {
           setServerAuthError(err.message);
         }
@@ -131,36 +140,95 @@ export function AppProvider({ children }) {
           ? allItems.filter((item) => item.id === onlyItemId)
           : allItems.filter((item) => item.status === "pending");
 
-        for (const item of targets) {
-          try {
-            const res = await callAppsScript(item.action, item.payload);
-            await deleteSyncItem(item.id);
-            synced++;
+        const mergeRingkasan = (ringkasan) => {
+          if (!ringkasan) return;
+          setSnapshot((prev) => {
+            const updated = {
+              ...prev,
+              ringkasan: { ...prev.ringkasan, ...ringkasan },
+            };
+            saveCachedSnapshot(updated);
+            return updated;
+          });
+        };
 
-            if (res?.ringkasan) {
-              setSnapshot((prev) => {
-                const updated = {
-                  ...prev,
-                  ringkasan: { ...prev.ringkasan, ...res.ringkasan },
-                };
-                saveCachedSnapshot(updated);
-                return updated;
-              });
+        if (!onlyItemId && targets.length > 1) {
+          const BATCH_CHUNK_SIZE = 50;
+          for (let i = 0; i < targets.length; i += BATCH_CHUNK_SIZE) {
+            const chunk = targets.slice(i, i + BATCH_CHUNK_SIZE);
+            try {
+              const res = await syncBatch(
+                chunk.map((item) => ({
+                  action: item.action,
+                  data: item.payload,
+                })),
+              );
+              const results = Array.isArray(res?.results)
+                ? res.results
+                : Array.isArray(res?.data?.results)
+                  ? res.data.results
+                  : [];
+              const { succeededIds, failedItems } = partitionBatchSyncResults(
+                chunk,
+                results,
+              );
+
+              for (const id of succeededIds) {
+                await deleteSyncItem(id);
+                synced++;
+              }
+              for (const f of failedItems) {
+                await updateSyncItem(f.id, {
+                  status: "failed",
+                  lastError: f.error,
+                });
+                failed++;
+              }
+              mergeRingkasan(res?.ringkasan);
+            } catch (err) {
+              if (err instanceof ApiError && err.isNetworkError) {
+                for (const item of chunk) {
+                  await updateSyncItem(item.id, {
+                    status: "pending",
+                    lastError: err.message,
+                  });
+                }
+                break;
+              }
+              if (err instanceof ApiError && err.isUnauthorized) {
+                setServerAuthError(err.message);
+              }
+              for (const item of chunk) {
+                await updateSyncItem(item.id, {
+                  status: "failed",
+                  lastError: err.message,
+                });
+                failed++;
+              }
             }
-          } catch (err) {
-            if (err instanceof ApiError && err.isNetworkError) {
+          }
+        } else {
+          for (const item of targets) {
+            try {
+              const res = await callAppsScript(item.action, item.payload);
+              await deleteSyncItem(item.id);
+              synced++;
+              mergeRingkasan(res?.ringkasan);
+            } catch (err) {
+              if (err instanceof ApiError && err.isNetworkError) {
+                await updateSyncItem(item.id, {
+                  status: "pending",
+                  lastError: err.message,
+                });
+                break;
+              }
+              // WHY: Non-network server validation errors are marked 'failed' so the user can inspect, fix, or discard them instead of looping forever.
               await updateSyncItem(item.id, {
-                status: "pending",
+                status: "failed",
                 lastError: err.message,
               });
-              break;
+              failed++;
             }
-            // WHY: Non-network server validation errors are marked 'failed' so the user can inspect, fix, or discard them instead of looping forever.
-            await updateSyncItem(item.id, {
-              status: "failed",
-              lastError: err.message,
-            });
-            failed++;
           }
         }
 
@@ -234,7 +302,7 @@ export function AppProvider({ children }) {
           await refreshQueue();
           addToast(
             "warning",
-            `Koneksi bermasalah. Data disimpan ke antrean offline.`,
+            "Koneksi lambat / terputus. Data disimpan sementara di antrean offline.",
           );
           return { ok: true, offline: true };
         }
@@ -285,12 +353,24 @@ export function AppProvider({ children }) {
   );
 
   const resetAllData = useCallback(
-    async (includeNomor = false) => {
+    async (options = {}) => {
+      const includeNomor =
+        typeof options === "boolean" ? options : Boolean(options?.includeNomor);
+      const keepPengeluaranKas =
+        typeof options === "object" && options !== null
+          ? Boolean(options.keepPengeluaranKas)
+          : false;
+
       let offlineMode = false;
+      let serverRingkasan = null;
       if (navigator.onLine && envDiagnostics.isConfigured) {
         try {
-          await resetAllDataApi(includeNomor);
+          const res = await resetAllDataApi({
+            includeNomor,
+            keepPengeluaranKas,
+          });
           setServerAuthError("");
+          serverRingkasan = res?.ringkasan || null;
         } catch (err) {
           if (err instanceof ApiError && err.isNetworkError) {
             offlineMode = true;
@@ -310,7 +390,11 @@ export function AppProvider({ children }) {
       setSnapshot((prev) => {
         nextSnap = applyOptimisticMutation(prev, "reset_all_data", {
           includeNomor,
+          keepPengeluaranKas,
         });
+        if (serverRingkasan) {
+          nextSnap.ringkasan = { ...nextSnap.ringkasan, ...serverRingkasan };
+        }
         return nextSnap;
       });
       if (nextSnap) await saveCachedSnapshot(nextSnap);
@@ -321,7 +405,9 @@ export function AppProvider({ children }) {
         offlineMode ? "warning" : "success",
         offlineMode
           ? "Data lokal direset (mode offline / backend belum terhubung)."
-          : "Seluruh data operasional berhasil direset.",
+          : keepPengeluaranKas
+            ? "Data direset (Pengeluaran Kas & StartUp dipertahankan)."
+            : "Seluruh data operasional berhasil direset.",
       );
       return { ok: true, offline: offlineMode };
     },
@@ -342,8 +428,10 @@ export function AppProvider({ children }) {
         setSyncQueue(queue);
         setIsLoading(false);
 
-        if (navigator.onLine && envDiagnostics.isConfigured) {
-          if (queue.some((q) => q.status === "pending")) {
+        if (envDiagnostics.isConfigured) {
+          if (!navigator.onLine) {
+            setBootstrapFallback(true);
+          } else if (queue.some((q) => q.status === "pending")) {
             await processSyncQueue();
           } else {
             await fetchBootstrap({ silent: true });
@@ -367,9 +455,11 @@ export function AppProvider({ children }) {
       setIsOnline(true);
       addToast("success", "Koneksi internet kembali aktif.");
       processSyncQueue();
+      fetchBootstrap({ silent: true });
     };
     const handleOffline = () => {
       setIsOnline(false);
+      setBootstrapFallback(true);
       addToast(
         "warning",
         "Mode offline aktif. Transaksi tetap tersimpan lokal.",
@@ -382,7 +472,7 @@ export function AppProvider({ children }) {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [addToast, processSyncQueue]);
+  }, [addToast, fetchBootstrap, processSyncQueue]);
 
   const master = snapshot.master || DEFAULT_MASTER;
   const layananList = master.filter(
@@ -409,6 +499,8 @@ export function AppProvider({ children }) {
         dismissToast,
         envDiagnostics,
         serverAuthError,
+        usingOfflineFallback:
+          envDiagnostics.isConfigured && (!isOnline || bootstrapFallback),
         mutate,
         bulkSoftDelete,
         resetAllData,

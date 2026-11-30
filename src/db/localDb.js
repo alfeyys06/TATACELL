@@ -102,6 +102,69 @@ export function recomputeLocalRingkasan(snapshot) {
   };
 }
 
+function applyBonPaymentDelta(bonList, idBon, deltaPaid) {
+  if (!idBon) return bonList;
+  return bonList.map((b) => {
+    if (b.ID_BON !== idBon) return b;
+    const dibayar = Math.max(0, (Number(b.TOTAL_DIBAYAR) || 0) + deltaPaid);
+    const sisa = Math.max(0, (Number(b.NOMINAL_TAGIHAN) || 0) - dibayar);
+    return {
+      ...b,
+      TOTAL_DIBAYAR: dibayar,
+      SISA_TAGIHAN: sisa,
+      STATUS_BON:
+        sisa === 0 ? "LUNAS" : dibayar > 0 ? "SEBAGIAN" : "BELUM_LUNAS",
+    };
+  });
+}
+
+function isLinkedMutasiForPayment(mutasi, idPembayaran) {
+  return (
+    mutasi.REFERENSI_ID === idPembayaran ||
+    mutasi.ID_MUTASI === `MTS-${idPembayaran}`
+  );
+}
+
+function cascadeDeleteBons(next, bonIdSet) {
+  if (!bonIdSet || bonIdSet.size === 0) return;
+  const removedPayIds = new Set();
+  next.pembayaran_bon = next.pembayaran_bon.filter((p) => {
+    if (bonIdSet.has(p.ID_BON)) {
+      if (p.ID_PEMBAYARAN) removedPayIds.add(p.ID_PEMBAYARAN);
+      return false;
+    }
+    return true;
+  });
+  next.bon = next.bon.filter((b) => !bonIdSet.has(b.ID_BON));
+  if (removedPayIds.size > 0) {
+    next.mutasi_kas = next.mutasi_kas.filter((m) => {
+      if (m.REFERENSI_ID && removedPayIds.has(m.REFERENSI_ID)) return false;
+      for (const pid of removedPayIds) {
+        if (m.ID_MUTASI === `MTS-${pid}`) return false;
+      }
+      return true;
+    });
+  }
+}
+
+export function partitionBatchSyncResults(targets = [], results = []) {
+  const succeededIds = [];
+  const failedItems = [];
+  for (let i = 0; i < targets.length; i++) {
+    const item = targets[i];
+    const res = results[i];
+    if (res?.ok === true) {
+      succeededIds.push(item.id);
+    } else {
+      failedItems.push({
+        id: item.id,
+        error: res?.error || "Item gagal diproses server.",
+      });
+    }
+  }
+  return { succeededIds, failedItems };
+}
+
 export function applyOptimisticMutation(snapshot, action, payload) {
   const next = {
     ...snapshot,
@@ -265,23 +328,255 @@ export function applyOptimisticMutation(snapshot, action, payload) {
   } else if (action === "soft_delete") {
     const { sheet, id } = payload;
     if (sheet === "TRANSAKSI") {
+      const deletedTrx = next.transaksi.find((t) => t.ID_TRANSAKSI === id);
       next.transaksi = next.transaksi.filter((t) => t.ID_TRANSAKSI !== id);
+      const linkedBonIds = new Set(
+        next.bon
+          .filter(
+            (b) =>
+              b.ID_TRANSAKSI === id ||
+              (deletedTrx?.ID_BON && b.ID_BON === deletedTrx.ID_BON),
+          )
+          .map((b) => b.ID_BON),
+      );
+      if (deletedTrx?.ID_BON) linkedBonIds.add(deletedTrx.ID_BON);
+      cascadeDeleteBons(next, linkedBonIds);
     } else if (sheet === "MUTASI_KAS") {
+      const targetMut = next.mutasi_kas.find((m) => m.ID_MUTASI === id);
       next.mutasi_kas = next.mutasi_kas.filter((m) => m.ID_MUTASI !== id);
+      if (targetMut?.KATEGORI_MUTASI === "PEMBAYARAN_BON") {
+        const linkedPay = next.pembayaran_bon.find((p) =>
+          isLinkedMutasiForPayment(targetMut, p.ID_PEMBAYARAN),
+        );
+        if (linkedPay) {
+          next.pembayaran_bon = next.pembayaran_bon.filter(
+            (p) => p.ID_PEMBAYARAN !== linkedPay.ID_PEMBAYARAN,
+          );
+          next.bon = applyBonPaymentDelta(
+            next.bon,
+            linkedPay.ID_BON,
+            -(Number(linkedPay.NOMINAL_BAYAR) || 0),
+          );
+        }
+      }
+    } else if (sheet === "PEMBAYARAN_BON") {
+      const targetPay = next.pembayaran_bon.find((p) => p.ID_PEMBAYARAN === id);
+      next.pembayaran_bon = next.pembayaran_bon.filter(
+        (p) => p.ID_PEMBAYARAN !== id,
+      );
+      next.mutasi_kas = next.mutasi_kas.filter(
+        (m) => !isLinkedMutasiForPayment(m, id),
+      );
+      if (targetPay) {
+        next.bon = applyBonPaymentDelta(
+          next.bon,
+          targetPay.ID_BON,
+          -(Number(targetPay.NOMINAL_BAYAR) || 0),
+        );
+      }
     } else if (sheet === "BON") {
-      next.bon = next.bon.filter((b) => b.ID_BON !== id);
+      cascadeDeleteBons(next, new Set([id]));
     } else if (sheet === "DATA_NOMOR") {
       next.data_nomor = next.data_nomor.filter((n) => n.ID_NOMOR !== id);
+    }
+  } else if (action === "update_transaksi") {
+    const feeCash = Number(payload.fee_cash) || 0;
+    const feeSaldo = Number(payload.fee_saldo) || 0;
+    const totalFee = feeCash + feeSaldo;
+    const isBon = payload.status_bayar === "BON";
+    const oldTrx = next.transaksi.find(
+      (t) => t.ID_TRANSAKSI === payload.id_transaksi,
+    );
+    const linkedBon = next.bon.find(
+      (b) =>
+        b.ID_TRANSAKSI === payload.id_transaksi ||
+        (oldTrx?.ID_BON && b.ID_BON === oldTrx.ID_BON),
+    );
+    const bonId = isBon
+      ? oldTrx?.ID_BON ||
+        linkedBon?.ID_BON ||
+        `BON-${String(payload.id_transaksi || "").replace("TRX-", "")}`
+      : "";
+
+    next.transaksi = next.transaksi.map((t) => {
+      if (t.ID_TRANSAKSI !== payload.id_transaksi) return t;
+      return {
+        ...t,
+        TIMESTAMP: payload.timestamp ?? t.TIMESTAMP,
+        NAMA_LAYANAN: payload.nama_layanan ?? t.NAMA_LAYANAN,
+        NAMA_SUMBER: payload.nama_sumber ?? t.NAMA_SUMBER,
+        NAMA_PELANGGAN: payload.nama_pelanggan || "Umum",
+        NOMOR_TUJUAN: payload.nomor_tujuan ?? "",
+        NOMINAL_PRODUK: Number(payload.nominal_produk) || 0,
+        ARAH_MUTASI: payload.arah_mutasi ?? t.ARAH_MUTASI,
+        MUTASI_CASH: Number(payload.mutasi_cash) || 0,
+        MUTASI_SALDO: Number(payload.mutasi_saldo) || 0,
+        FEE_CASH: feeCash,
+        FEE_SALDO: feeSaldo,
+        TOTAL_FEE: totalFee,
+        STATUS_BAYAR: payload.status_bayar,
+        ID_BON: bonId,
+        CATATAN: payload.catatan ?? "",
+      };
+    });
+
+    if (isBon) {
+      const tagihan =
+        Number(payload.nominal_tagihan) ||
+        Number(payload.nominal_produk) + feeCash;
+      if (linkedBon) {
+        next.bon = next.bon.map((b) => {
+          if (b.ID_BON !== linkedBon.ID_BON) return b;
+          const dibayar = Number(b.TOTAL_DIBAYAR) || 0;
+          const sisa = Math.max(0, tagihan - dibayar);
+          return {
+            ...b,
+            NAMA_PELANGGAN: payload.nama_pelanggan || b.NAMA_PELANGGAN,
+            NOMOR_TELEPON: payload.nomor_tujuan ?? b.NOMOR_TELEPON,
+            TANGGAL_BON:
+              String(payload.timestamp || "").slice(0, 10) || b.TANGGAL_BON,
+            JATUH_TEMPO: payload.jatuh_tempo ?? b.JATUH_TEMPO,
+            NOMINAL_TAGIHAN: tagihan,
+            SISA_TAGIHAN: sisa,
+            STATUS_BON:
+              sisa === 0 ? "LUNAS" : dibayar > 0 ? "SEBAGIAN" : "BELUM_LUNAS",
+            CATATAN: payload.catatan ?? b.CATATAN,
+          };
+        });
+      } else {
+        next.bon.unshift({
+          ID_BON: bonId,
+          NAMA_PELANGGAN: payload.nama_pelanggan || "Pelanggan",
+          NOMOR_TELEPON: payload.nomor_tujuan || "",
+          ID_TRANSAKSI: payload.id_transaksi,
+          TANGGAL_BON: String(payload.timestamp || "").slice(0, 10),
+          JATUH_TEMPO: payload.jatuh_tempo || "",
+          NOMINAL_TAGIHAN: tagihan,
+          TOTAL_DIBAYAR: 0,
+          SISA_TAGIHAN: tagihan,
+          STATUS_BON: "BELUM_LUNAS",
+          CATATAN: payload.catatan || "",
+          DIHAPUS: "TIDAK",
+        });
+      }
+    } else if (linkedBon) {
+      next.bon = next.bon.filter((b) => b.ID_BON !== linkedBon.ID_BON);
+    }
+  } else if (action === "update_mutasi") {
+    const newNominal = Number(payload.nominal_mutasi) || 0;
+    const oldMut = next.mutasi_kas.find(
+      (m) => m.ID_MUTASI === payload.id_mutasi,
+    );
+    next.mutasi_kas = next.mutasi_kas.map((m) => {
+      if (m.ID_MUTASI !== payload.id_mutasi) return m;
+      return {
+        ...m,
+        TIMESTAMP: payload.timestamp ?? m.TIMESTAMP,
+        JENIS_ASET: payload.jenis_aset ?? m.JENIS_ASET,
+        KATEGORI_MUTASI: payload.kategori_mutasi ?? m.KATEGORI_MUTASI,
+        NOMINAL_MUTASI: newNominal,
+        KETERANGAN: payload.keterangan ?? "",
+      };
+    });
+    if (oldMut?.KATEGORI_MUTASI === "PEMBAYARAN_BON") {
+      const linkedPay = next.pembayaran_bon.find((p) =>
+        isLinkedMutasiForPayment(oldMut, p.ID_PEMBAYARAN),
+      );
+      if (linkedPay) {
+        const oldBayar = Number(linkedPay.NOMINAL_BAYAR) || 0;
+        next.pembayaran_bon = next.pembayaran_bon.map((p) =>
+          p.ID_PEMBAYARAN === linkedPay.ID_PEMBAYARAN
+            ? {
+                ...p,
+                TIMESTAMP: payload.timestamp ?? p.TIMESTAMP,
+                NOMINAL_BAYAR: Math.max(0, newNominal),
+                METODE_BAYAR: payload.jenis_aset === "SALDO" ? "SALDO" : "CASH",
+                CATATAN: payload.keterangan ?? p.CATATAN,
+              }
+            : p,
+        );
+        next.bon = applyBonPaymentDelta(
+          next.bon,
+          linkedPay.ID_BON,
+          Math.max(0, newNominal) - oldBayar,
+        );
+      }
+    }
+  } else if (action === "update_bon") {
+    const tagihan = Math.max(0, Number(payload.nominal_tagihan) || 0);
+    next.bon = next.bon.map((b) => {
+      if (b.ID_BON !== payload.id_bon) return b;
+      const dibayar = Number(b.TOTAL_DIBAYAR) || 0;
+      const sisa = Math.max(0, tagihan - dibayar);
+      return {
+        ...b,
+        NAMA_PELANGGAN: payload.nama_pelanggan ?? b.NAMA_PELANGGAN,
+        NOMOR_TELEPON: payload.nomor_telepon ?? "",
+        TANGGAL_BON: payload.tanggal_bon ?? b.TANGGAL_BON,
+        JATUH_TEMPO: payload.jatuh_tempo ?? "",
+        NOMINAL_TAGIHAN: tagihan,
+        SISA_TAGIHAN: sisa,
+        STATUS_BON:
+          sisa === 0 ? "LUNAS" : dibayar > 0 ? "SEBAGIAN" : "BELUM_LUNAS",
+        CATATAN: payload.catatan ?? "",
+      };
+    });
+  } else if (action === "update_pay_bon") {
+    const newBayar = Math.max(0, Number(payload.nominal_bayar) || 0);
+    const metode = payload.metode_bayar === "SALDO" ? "SALDO" : "CASH";
+    const oldPay = next.pembayaran_bon.find(
+      (p) => p.ID_PEMBAYARAN === payload.id_pembayaran,
+    );
+    const oldBayar = Number(oldPay?.NOMINAL_BAYAR) || 0;
+
+    next.pembayaran_bon = next.pembayaran_bon.map((p) => {
+      if (p.ID_PEMBAYARAN !== payload.id_pembayaran) return p;
+      return {
+        ...p,
+        TIMESTAMP: payload.timestamp ?? p.TIMESTAMP,
+        NOMINAL_BAYAR: newBayar,
+        METODE_BAYAR: metode,
+        CATATAN: payload.catatan ?? "",
+      };
+    });
+
+    next.mutasi_kas = next.mutasi_kas.map((m) => {
+      if (!isLinkedMutasiForPayment(m, payload.id_pembayaran)) return m;
+      return {
+        ...m,
+        TIMESTAMP: payload.timestamp ?? m.TIMESTAMP,
+        JENIS_ASET: metode,
+        NOMINAL_MUTASI: newBayar,
+      };
+    });
+
+    if (oldPay) {
+      next.bon = applyBonPaymentDelta(
+        next.bon,
+        oldPay.ID_BON,
+        newBayar - oldBayar,
+      );
     }
   } else if (action === "bulk_soft_delete") {
     const { sheet, ids = [], all = false } = payload || {};
     const idSet = new Set(ids);
     if (sheet === "BON") {
-      next.bon = all ? [] : next.bon.filter((b) => !idSet.has(b.ID_BON));
+      const targetBonIds = all ? new Set(next.bon.map((b) => b.ID_BON)) : idSet;
+      cascadeDeleteBons(next, targetBonIds);
     } else if (sheet === "TRANSAKSI") {
+      const removedTrx = all
+        ? next.transaksi
+        : next.transaksi.filter((t) => idSet.has(t.ID_TRANSAKSI));
+      const linkedBonIds = new Set(
+        removedTrx.map((t) => t.ID_BON).filter(Boolean),
+      );
+      for (const b of next.bon) {
+        if (all || idSet.has(b.ID_TRANSAKSI)) linkedBonIds.add(b.ID_BON);
+      }
       next.transaksi = all
         ? []
         : next.transaksi.filter((t) => !idSet.has(t.ID_TRANSAKSI));
+      cascadeDeleteBons(next, linkedBonIds);
     } else if (sheet === "MUTASI_KAS") {
       next.mutasi_kas = all
         ? []
@@ -293,9 +588,18 @@ export function applyOptimisticMutation(snapshot, action, payload) {
     }
   } else if (action === "reset_all_data") {
     next.transaksi = [];
-    next.mutasi_kas = [];
     next.bon = [];
     next.pembayaran_bon = [];
+    if (payload?.keepPengeluaranKas) {
+      next.mutasi_kas = next.mutasi_kas.filter(
+        (m) =>
+          Number(m.NOMINAL_MUTASI) < 0 ||
+          String(m.KATEGORI_MUTASI || "").toUpperCase() ===
+            "PENGELUARAN_STARTUP",
+      );
+    } else {
+      next.mutasi_kas = [];
+    }
     if (payload?.includeNomor) {
       next.data_nomor = [];
     }

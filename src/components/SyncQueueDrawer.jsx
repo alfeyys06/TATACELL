@@ -5,11 +5,16 @@ import { Modal } from "./Modal.jsx";
 
 const ACTION_LABELS = {
   add_transaksi: "Transaksi Baru",
+  update_transaksi: "Edit Transaksi",
   add_bon: "Tambah Bon Manual",
+  update_bon: "Edit Data Bon",
   add_mutasi: "Mutasi Kas",
+  update_mutasi: "Edit Mutasi Kas",
   pay_bon: "Pembayaran Bon",
+  update_pay_bon: "Edit Pembayaran Bon",
   save_nomor: "Simpan Nomor",
   soft_delete: "Hapus Data",
+  bulk_soft_delete: "Hapus Banyak Data",
 };
 
 export function SyncQueueDrawer({ open, onClose }) {

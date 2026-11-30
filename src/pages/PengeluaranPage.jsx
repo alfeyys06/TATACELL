@@ -3,14 +3,18 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   CalendarClock,
+  Pencil,
   Plus,
   Trash2,
   TrendingDown,
+  X,
 } from "lucide-react";
 import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
+import { Modal } from "../components/Modal.jsx";
 import { useApp } from "../context/appContextObj.js";
 import {
+  extractTimeInput,
   formatDateHeader,
   formatRupiah,
   formatTimeShort,
@@ -46,9 +50,231 @@ const FILTER_TABS = [
   { id: "INCOME", label: "Modal & Topup" },
 ];
 
+const EXPENSE_SET = new Set(EXPENSE_CATEGORIES.map((c) => c.value));
+
 function categoryLabel(code) {
+  if (code === "PEMBAYARAN_BON") return "Pembayaran Bon";
   const all = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
   return all.find((c) => c.value === code)?.label || code;
+}
+
+function MutasiEditForm({ mutasi, onClose }) {
+  const { mutate } = useApp();
+  const [tanggal, setTanggal] = useState(
+    () => toLocalDateKey(mutasi.TIMESTAMP) || todayDateInput(),
+  );
+  const [kategori, setKategori] = useState(
+    () => mutasi.KATEGORI_MUTASI || "BIAYA_OPERASIONAL",
+  );
+  const [jenisAset, setJenisAset] = useState(() =>
+    mutasi.JENIS_ASET === "SALDO" ? "SALDO" : "CASH",
+  );
+  const [nominal, setNominal] = useState(() =>
+    String(Math.abs(Number(mutasi.NOMINAL_MUTASI) || 0) || ""),
+  );
+  const [keterangan, setKeterangan] = useState(() => mutasi.KETERANGAN || "");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const isExpenseCat = EXPENSE_SET.has(kategori);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    const num = Number(nominal);
+    if (!tanggal) return setError("Tanggal wajib diisi.");
+    if (!Number.isFinite(num) || num <= 0) {
+      return setError("Nominal harus lebih dari 0.");
+    }
+    if (isExpenseCat && !keterangan.trim()) {
+      return setError("Keterangan wajib diisi untuk pengeluaran.");
+    }
+
+    setSubmitting(true);
+    setError("");
+    try {
+      const signedNominal = isExpenseCat ? -Math.abs(num) : Math.abs(num);
+      const timestamp = `${tanggal} ${extractTimeInput(mutasi.TIMESTAMP)}`;
+      await mutate(
+        "update_mutasi",
+        {
+          id_mutasi: mutasi.ID_MUTASI,
+          timestamp,
+          jenis_aset: jenisAset,
+          kategori_mutasi: kategori,
+          nominal_mutasi: signedNominal,
+          keterangan: keterangan.trim() || categoryLabel(kategori),
+        },
+        "Catatan mutasi kas diperbarui.",
+      );
+      onClose();
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h2
+            id="edit-mutasi-title"
+            className="text-sm sm:text-base font-bold text-slate-800"
+          >
+            Edit Mutasi / Pengeluaran
+          </h2>
+          <p className="text-[10px] font-mono text-slate-400">
+            {mutasi.ID_MUTASI}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={submitting}
+          aria-label="Tutup modal"
+          className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label
+              htmlFor="emut-tgl"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Tanggal
+            </label>
+            <input
+              id="emut-tgl"
+              type="date"
+              value={tanggal}
+              onChange={(e) => setTanggal(e.target.value)}
+              className="glass-input"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="emut-kat"
+              className="block text-[11px] font-semibold text-slate-600 mb-1"
+            >
+              Kategori
+            </label>
+            <select
+              id="emut-kat"
+              value={kategori}
+              onChange={(e) => setKategori(e.target.value)}
+              className="glass-input"
+            >
+              <optgroup label="Pengeluaran (-)">
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Masuk / Penyesuaian (+)">
+                {INCOME_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+                {kategori === "PEMBAYARAN_BON" && (
+                  <option value="PEMBAYARAN_BON">Pembayaran Bon</option>
+                )}
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[11px] font-semibold text-slate-600 mb-1">
+            Sumber Dana / Aset
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { id: "CASH", label: "Cash (Laci)" },
+              { id: "SALDO", label: "Saldo Digital" },
+            ].map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => setJenisAset(a.id)}
+                className={`rounded-xl border h-9 text-xs font-bold cursor-pointer transition-colors ${
+                  jenisAset === a.id
+                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
+                    : "bg-white/80 text-slate-700 border-violet-200/80"
+                }`}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="emut-nominal"
+            className="block text-[11px] font-semibold text-slate-600 mb-1"
+          >
+            Nominal (Rp) *
+          </label>
+          <input
+            id="emut-nominal"
+            type="number"
+            min="1"
+            value={nominal}
+            onChange={(e) => setNominal(e.target.value)}
+            className="glass-input font-mono tabular-nums"
+          />
+          {Number(nominal) > 0 && (
+            <p
+              className={`mt-1 text-[11px] font-semibold font-mono tabular-nums ${isExpenseCat ? "text-rose-600" : "text-emerald-700"}`}
+            >
+              {isExpenseCat ? "Keluar: -" : "Masuk: +"}
+              {formatRupiah(Number(nominal))}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label
+            htmlFor="emut-ket"
+            className="block text-[11px] font-semibold text-slate-600 mb-1"
+          >
+            Keterangan {isExpenseCat ? "*" : "(Opsional)"}
+          </label>
+          <input
+            id="emut-ket"
+            type="text"
+            value={keterangan}
+            onChange={(e) => setKeterangan(e.target.value)}
+            className="glass-input"
+          />
+        </div>
+
+        {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="btn-secondary"
+          >
+            Batal
+          </button>
+          <button type="submit" disabled={submitting} className="btn-primary">
+            {submitting ? "Menyimpan..." : "Simpan Perubahan"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 export function PengeluaranPage({ initialMode = "" }) {
@@ -68,6 +294,7 @@ export function PengeluaranPage({ initialMode = "" }) {
   const [submitting, setSubmitting] = useState(false);
 
   const [historyFilter, setHistoryFilter] = useState("ALL");
+  const [editTarget, setEditTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -134,6 +361,7 @@ export function PengeluaranPage({ initialMode = "" }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const num = Number(nominal);
     const nextErr = {};
     if (!tanggal) nextErr.tanggal = "Tanggal wajib diisi.";
@@ -176,14 +404,32 @@ export function PengeluaranPage({ initialMode = "" }) {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
-      await mutate(
-        "soft_delete",
-        { sheet: "MUTASI_KAS", id: deleteTarget.ID_MUTASI },
-        "Catatan mutasi dihapus.",
-      );
+      const linkedPay =
+        deleteTarget.KATEGORI_MUTASI === "PEMBAYARAN_BON"
+          ? (snapshot.pembayaran_bon || []).find(
+              (p) =>
+                p.DIHAPUS !== "YA" &&
+                (p.ID_PEMBAYARAN === deleteTarget.REFERENSI_ID ||
+                  `MTS-${p.ID_PEMBAYARAN}` === deleteTarget.ID_MUTASI),
+            )
+          : null;
+
+      if (linkedPay) {
+        await mutate(
+          "soft_delete",
+          { sheet: "PEMBAYARAN_BON", id: linkedPay.ID_PEMBAYARAN },
+          "Pembayaran bon dibatalkan & saldo dikembalikan.",
+        );
+      } else {
+        await mutate(
+          "soft_delete",
+          { sheet: "MUTASI_KAS", id: deleteTarget.ID_MUTASI },
+          "Catatan mutasi dihapus.",
+        );
+      }
       setDeleteTarget(null);
     } catch {
       // Handled in AppContext
@@ -523,15 +769,24 @@ export function PengeluaranPage({ initialMode = "" }) {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <span
-                          className={`text-xs sm:text-sm font-bold font-mono tabular-nums ${
+                          className={`text-xs sm:text-sm font-bold font-mono tabular-nums mr-0.5 ${
                             val >= 0 ? "text-emerald-700" : "text-rose-600"
                           }`}
                         >
                           {val > 0 ? "+" : ""}
                           {formatRupiah(val)}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditTarget(m)}
+                          title="Edit Catatan"
+                          aria-label={`Edit catatan ${m.KETERANGAN || m.ID_MUTASI}`}
+                          className="p-1 text-slate-400 hover:text-violet-700 rounded-lg hover:bg-violet-50 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(m)}
@@ -550,17 +805,42 @@ export function PengeluaranPage({ initialMode = "" }) {
         )}
       </div>
 
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        maxWidth="max-w-md"
+        ariaLabelledBy="edit-mutasi-title"
+      >
+        {editTarget && (
+          <MutasiEditForm
+            key={editTarget.ID_MUTASI}
+            mutasi={editTarget}
+            onClose={() => setEditTarget(null)}
+          />
+        )}
+      </Modal>
+
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Hapus Catatan Mutasi?"
+        title={
+          deleteTarget?.KATEGORI_MUTASI === "PEMBAYARAN_BON"
+            ? "Batalkan Pembayaran Bon?"
+            : "Hapus Catatan Mutasi?"
+        }
         message={
           deleteTarget
-            ? `${categoryLabel(deleteTarget.KATEGORI_MUTASI)} senilai ${formatRupiah(
-                Math.abs(Number(deleteTarget.NOMINAL_MUTASI) || 0),
-              )} akan dihapus.`
+            ? deleteTarget.KATEGORI_MUTASI === "PEMBAYARAN_BON"
+              ? `Pembayaran bon senilai ${formatRupiah(Math.abs(Number(deleteTarget.NOMINAL_MUTASI) || 0))} akan dibatalkan. Saldo kas berkurang dan sisa utang pelanggan bertambah kembali.`
+              : `${categoryLabel(deleteTarget.KATEGORI_MUTASI)} senilai ${formatRupiah(
+                  Math.abs(Number(deleteTarget.NOMINAL_MUTASI) || 0),
+                )} akan dihapus.`
             : ""
         }
-        confirmLabel="Hapus Catatan"
+        confirmLabel={
+          deleteTarget?.KATEGORI_MUTASI === "PEMBAYARAN_BON"
+            ? "Ya, Batalkan"
+            : "Hapus Catatan"
+        }
         busy={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
