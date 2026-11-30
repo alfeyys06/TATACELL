@@ -125,6 +125,24 @@ function isLinkedMutasiForPayment(mutasi, idPembayaran) {
   );
 }
 
+export function isBonMutasiKas(mutasi) {
+  const kat = String(mutasi?.KATEGORI_MUTASI || "")
+    .trim()
+    .toUpperCase();
+  const ref = String(mutasi?.REFERENSI_ID || "")
+    .trim()
+    .toUpperCase();
+  return kat === "PEMBAYARAN_BON" || ref.startsWith("PAY-");
+}
+
+export function isBonTransaksi(trx) {
+  const status = String(trx?.STATUS_BAYAR || "")
+    .trim()
+    .toUpperCase();
+  const bonId = String(trx?.ID_BON || "").trim();
+  return status === "BON" || bonId !== "";
+}
+
 function cascadeDeleteBons(next, bonIdSet) {
   if (!bonIdSet || bonIdSet.size === 0) return;
   const removedPayIds = new Set();
@@ -603,6 +621,11 @@ export function applyOptimisticMutation(snapshot, action, payload) {
     if (payload?.includeNomor) {
       next.data_nomor = [];
     }
+  } else if (action === "purge_all_bon") {
+    next.bon = [];
+    next.pembayaran_bon = [];
+    next.mutasi_kas = next.mutasi_kas.filter((m) => !isBonMutasiKas(m));
+    next.transaksi = next.transaksi.filter((t) => !isBonTransaksi(t));
   }
 
   next.ringkasan = recomputeLocalRingkasan(next);

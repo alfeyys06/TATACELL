@@ -15,6 +15,7 @@ const ACTION_LABELS = {
   save_nomor: "Simpan Nomor",
   soft_delete: "Hapus Data",
   bulk_soft_delete: "Hapus Banyak Data",
+  purge_all_bon: "Sapu Bersih Semua Bon",
 };
 
 export function SyncQueueDrawer({ open, onClose }) {

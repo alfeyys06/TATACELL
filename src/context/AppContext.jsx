@@ -17,6 +17,7 @@ import {
   bulkSoftDelete as bulkSoftDeleteApi,
   callAppsScript,
   getEnvDiagnostics,
+  purgeAllBon as purgeAllBonApi,
   resetAllData as resetAllDataApi,
   syncBatch,
 } from "../services/api.js";
@@ -283,7 +284,9 @@ export function AppProvider({ children }) {
             ? await addBon(payload)
             : action === "bulk_soft_delete"
               ? await bulkSoftDeleteApi(payload.sheet, payload)
-              : await callAppsScript(action, payload);
+              : action === "purge_all_bon"
+                ? await purgeAllBonApi()
+                : await callAppsScript(action, payload);
         setServerAuthError("");
         setSnapshot((prev) => {
           const nextSnap = applyOptimisticMutation(prev, action, payload);
@@ -349,6 +352,16 @@ export function AppProvider({ children }) {
         : `${ids?.length || 0} data ${sheet} berhasil dihapus.`;
       return mutate("bulk_soft_delete", { sheet, ids, all }, msg);
     },
+    [mutate],
+  );
+
+  const purgeAllBon = useCallback(
+    () =>
+      mutate(
+        "purge_all_bon",
+        {},
+        "Semua data bon & riwayat terkait berhasil dihapus. Saldo telah dipulihkan.",
+      ),
     [mutate],
   );
 
@@ -503,6 +516,7 @@ export function AppProvider({ children }) {
           envDiagnostics.isConfigured && (!isOnline || bootstrapFallback),
         mutate,
         bulkSoftDelete,
+        purgeAllBon,
         resetAllData,
         fetchBootstrap,
         processSyncQueue,

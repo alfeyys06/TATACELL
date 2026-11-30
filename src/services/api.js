@@ -197,3 +197,7 @@ export function syncBatch(items = []) {
 export function bulkSoftDelete(sheet, { ids, all } = {}) {
   return callAppsScript("bulk_soft_delete", { sheet, ids, all });
 }
+
+export function purgeAllBon() {
+  return callAppsScript("purge_all_bon", {});
+}

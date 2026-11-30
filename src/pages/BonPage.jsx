@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Banknote,
   BookUser,
   ChevronDown,
@@ -18,6 +19,7 @@ import { Modal } from "../components/Modal.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
 import { PayBonEditModal } from "../components/PayBonEditModal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { isBonMutasiKas, isBonTransaksi } from "../db/localDb.js";
 import {
   buildWhatsappUrl,
   formatDateOnly,
@@ -28,6 +30,7 @@ import {
   nowIsoLocal,
   todayDateInput,
   toLocalDateKey,
+  toSafeNumber,
 } from "../utils/format.js";
 
 function BonPaymentHistory({
@@ -353,7 +356,7 @@ function groupBonsByCustomer(items) {
 }
 
 export function BonPage() {
-  const { snapshot, mutate, bulkSoftDelete } = useApp();
+  const { snapshot, mutate, bulkSoftDelete, purgeAllBon } = useApp();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState({});
@@ -366,11 +369,13 @@ export function BonPage() {
   const [deletePaymentTarget, setDeletePaymentTarget] = useState(null);
   const [deletingPayment, setDeletingPayment] = useState(false);
 
-  // Bulk delete selection state
+  // Bulk delete & Purge All Bon state
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [confirmBulkMode, setConfirmBulkMode] = useState(null); // 'selected' | 'all' | null
+  const [confirmBulkSelected, setConfirmBulkSelected] = useState(false);
   const [deletingBulk, setDeletingBulk] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [purging, setPurging] = useState(false);
 
   // Pay Bon Modal
   const [selectedBon, setSelectedBon] = useState(null);
@@ -403,6 +408,60 @@ export function BonPage() {
     () => (snapshot.bon || []).filter((b) => b.DIHAPUS !== "YA").length,
     [snapshot.bon],
   );
+
+  const purgeSummary = useMemo(() => {
+    const activePay = (snapshot.pembayaran_bon || []).filter(
+      (p) => p.DIHAPUS !== "YA",
+    );
+    const activeMut = (snapshot.mutasi_kas || []).filter(
+      (m) => m.DIHAPUS !== "YA" && isBonMutasiKas(m),
+    );
+    const activeTrx = (snapshot.transaksi || []).filter(
+      (t) => t.DIHAPUS !== "YA" && isBonTransaksi(t),
+    );
+
+    const seenPayIds = new Set(activePay.map((p) => p.ID_PEMBAYARAN));
+    let orphanMutCount = 0;
+    let removedMutCash = 0;
+    let removedMutSaldo = 0;
+
+    for (const m of activeMut) {
+      const val = toSafeNumber(m.NOMINAL_MUTASI);
+      if (m.JENIS_ASET === "CASH") removedMutCash += val;
+      if (m.JENIS_ASET === "SALDO") removedMutSaldo += val;
+
+      const isLinked =
+        (m.REFERENSI_ID && seenPayIds.has(m.REFERENSI_ID)) ||
+        Array.from(seenPayIds).some((pid) => m.ID_MUTASI === `MTS-${pid}`);
+      if (!isLinked) orphanMutCount++;
+    }
+
+    let removedTrxCash = 0;
+    let removedTrxSaldo = 0;
+    for (const t of activeTrx) {
+      removedTrxCash += toSafeNumber(t.MUTASI_CASH);
+      removedTrxSaldo += toSafeNumber(t.MUTASI_SALDO);
+    }
+
+    const paymentCount = activePay.length + orphanMutCount;
+    return {
+      bonCount: totalActiveBonCount,
+      paymentCount,
+      trxCount: activeTrx.length,
+      deltaCash: -(removedMutCash + removedTrxCash),
+      deltaSaldo: -(removedMutSaldo + removedTrxSaldo),
+      hasAnyBonData:
+        totalActiveBonCount > 0 ||
+        paymentCount > 0 ||
+        activeMut.length > 0 ||
+        activeTrx.length > 0,
+    };
+  }, [
+    snapshot.pembayaran_bon,
+    snapshot.mutasi_kas,
+    snapshot.transaksi,
+    totalActiveBonCount,
+  ]);
 
   const activeBons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -459,29 +518,33 @@ export function BonPage() {
   };
 
   const handleConfirmBulkDelete = async () => {
-    if (!confirmBulkMode || deletingBulk) return;
+    if (!confirmBulkSelected || deletingBulk || selectedIds.length === 0)
+      return;
     setDeletingBulk(true);
     try {
-      if (confirmBulkMode === "all") {
-        await bulkSoftDelete(
-          "BON",
-          { all: true },
-          `Semua ${totalActiveBonCount} data bon dihapus.`,
-        );
-      } else if (selectedIds.length > 0) {
-        await bulkSoftDelete(
-          "BON",
-          { ids: selectedIds },
-          `${selectedIds.length} bon terpilih dihapus.`,
-        );
-      }
-      setConfirmBulkMode(null);
+      await bulkSoftDelete("BON", { ids: selectedIds });
+      setConfirmBulkSelected(false);
       setSelectedIds([]);
       setSelectMode(false);
     } catch {
       // Handled in AppContext
     } finally {
       setDeletingBulk(false);
+    }
+  };
+
+  const handleConfirmPurgeAllBon = async () => {
+    if (purging) return;
+    setPurging(true);
+    try {
+      await purgeAllBon();
+      setPurgeOpen(false);
+      setSelectedIds([]);
+      setSelectMode(false);
+    } catch {
+      // Handled in AppContext
+    } finally {
+      setPurging(false);
     }
   };
 
@@ -664,27 +727,27 @@ export function BonPage() {
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {totalActiveBonCount > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={toggleSelectMode}
-                className={`btn-secondary px-2.5 text-xs ${
-                  selectMode
-                    ? "bg-violet-100 border-violet-300 text-violet-800"
-                    : ""
-                }`}
-              >
-                {selectMode ? "Batal Pilih" : "Pilih"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmBulkMode("all")}
-                className="btn-secondary px-2.5 text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                Hapus Semua Bon
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={toggleSelectMode}
+              className={`btn-secondary px-2.5 text-xs ${
+                selectMode
+                  ? "bg-violet-100 border-violet-300 text-violet-800"
+                  : ""
+              }`}
+            >
+              {selectMode ? "Batal Pilih" : "Pilih"}
+            </button>
+          )}
+          {purgeSummary.hasAnyBonData && (
+            <button
+              type="button"
+              onClick={() => setPurgeOpen(true)}
+              className="btn-secondary px-2.5 text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Hapus Semua Bon
+            </button>
           )}
           <button type="button" onClick={openAddModal} className="btn-primary">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -713,7 +776,7 @@ export function BonPage() {
           </div>
           <button
             type="button"
-            onClick={() => setConfirmBulkMode("selected")}
+            onClick={() => setConfirmBulkSelected(true)}
             disabled={selectedIds.length === 0}
             className="btn-danger px-2.5 text-xs disabled:opacity-50"
           >
@@ -1633,27 +1696,127 @@ export function BonPage() {
       />
 
       <ConfirmModal
-        open={Boolean(confirmBulkMode)}
-        title={
-          confirmBulkMode === "all"
-            ? "Hapus Semua Data Bon?"
-            : `Hapus ${selectedIds.length} Bon Terpilih?`
-        }
-        message={
-          confirmBulkMode === "all"
-            ? `Seluruh ${totalActiveBonCount} data bon (aktif dan lunas) akan ditandai terhapus (soft-delete) di Google Sheets dan dihilangkan dari daftar.`
-            : `${selectedIds.length} bon yang dipilih akan ditandai terhapus (soft-delete) dan ringkasan piutang akan diperbarui.`
-        }
-        confirmLabel={
-          confirmBulkMode === "all"
-            ? "Ya, Hapus Semua"
-            : `Hapus ${selectedIds.length} Bon`
-        }
+        open={confirmBulkSelected}
+        title={`Hapus ${selectedIds.length} Bon Terpilih?`}
+        message={`${selectedIds.length} bon yang dipilih beserta riwayat pembayaran terkait akan ditandai terhapus (soft-delete) dan ringkasan piutang akan diperbarui.`}
+        confirmLabel={`Hapus ${selectedIds.length} Bon`}
         danger
         busy={deletingBulk}
         onConfirm={handleConfirmBulkDelete}
-        onCancel={() => setConfirmBulkMode(null)}
+        onCancel={() => setConfirmBulkSelected(false)}
       />
+
+      {/* Explicit Yes/No Modal for Purge All Bon (Sapu Bersih Total & Pulihkan Saldo) */}
+      <Modal
+        open={purgeOpen}
+        onClose={() => !purging && setPurgeOpen(false)}
+        maxWidth="max-w-md"
+        ariaLabelledBy="purge-all-bon-title"
+      >
+        <div className="p-4 sm:p-5 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+              <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h3
+                id="purge-all-bon-title"
+                className="text-sm sm:text-base font-bold text-slate-800"
+              >
+                Hapus Semua Bon &amp; Pulihkan Saldo?
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                Sapu bersih seluruh piutang bon beserta riwayat pelunasan dan
+                transaksi asal bon terkait agar pembukuan dan saldo kas kembali
+                bersih.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 space-y-2 text-[11px] text-slate-700">
+            <div>
+              <p className="font-bold text-rose-800">
+                Jumlah data yang akan dihapus:
+              </p>
+              <ul className="mt-1 space-y-0.5 font-mono tabular-nums text-slate-800">
+                <li>
+                  • <strong>{purgeSummary.bonCount}</strong> Tagihan Bon
+                </li>
+                <li>
+                  • <strong>{purgeSummary.paymentCount}</strong> Riwayat
+                  Pelunasan / Mutasi Bon
+                </li>
+                <li>
+                  • <strong>{purgeSummary.trxCount}</strong> Transaksi Asal Bon
+                  di Riwayat Transaksi
+                </li>
+              </ul>
+            </div>
+
+            <div className="rounded-lg bg-white/90 border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums">
+              <p className="font-sans text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Pratinjau Pemulihan Saldo:
+              </p>
+              <p className="text-slate-800">
+                Saldo Cash:{" "}
+                <strong
+                  className={
+                    purgeSummary.deltaCash >= 0
+                      ? "text-emerald-700"
+                      : "text-rose-700"
+                  }
+                >
+                  {purgeSummary.deltaCash > 0 ? "+" : ""}
+                  {formatRupiah(purgeSummary.deltaCash)}
+                </strong>
+              </p>
+              <p className="text-slate-800">
+                Saldo Digital:{" "}
+                <strong
+                  className={
+                    purgeSummary.deltaSaldo >= 0
+                      ? "text-emerald-700"
+                      : "text-rose-700"
+                  }
+                >
+                  {purgeSummary.deltaSaldo > 0 ? "+" : ""}
+                  {formatRupiah(purgeSummary.deltaSaldo)}
+                </strong>
+              </p>
+            </div>
+
+            <div>
+              <p className="font-bold text-emerald-800">Yang tetap aman:</p>
+              <p className="mt-0.5">
+                Transaksi <strong>LUNAS</strong>, <strong>Modal Awal</strong>,{" "}
+                <strong>Pengeluaran Kas / StartUp</strong>,{" "}
+                <strong>MASTER</strong>, dan <strong>Buku Nomor</strong>.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={purging}
+              onClick={() => setPurgeOpen(false)}
+              className="btn-secondary"
+            >
+              Tidak, Batalkan
+            </button>
+            <button
+              type="button"
+              disabled={purging}
+              onClick={handleConfirmPurgeAllBon}
+              className="btn-danger"
+            >
+              {purging
+                ? "Memproses..."
+                : "Iya, Hapus Semua Bon & Pulihkan Saldo"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

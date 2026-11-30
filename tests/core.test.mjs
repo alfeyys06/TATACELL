@@ -644,3 +644,90 @@ test('cascade delete BON clears linked pembayaran_bon and mutasi_kas, and partit
     { id: 102, error: 'Nominal melebihi sisa tagihan' },
   ]);
 });
+
+test('applyOptimisticMutation purge_all_bon wipes bon, pembayaran_bon, orphan PAY- mutasi, and BON transaksi while keeping LUNAS and StartUp', () => {
+  let snap = createEmptySnapshot();
+
+  // Keep: Modal Awal + StartUp expense + LUNAS transaction
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-MODAL',
+    timestamp: '2026-11-20 08:00:00',
+    jenis_aset: 'CASH',
+    kategori_mutasi: 'MODAL_AWAL',
+    nominal_mutasi: 1000000,
+    keterangan: 'Modal Awal',
+  });
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-STARTUP',
+    timestamp: '2026-11-20 08:30:00',
+    jenis_aset: 'CASH',
+    kategori_mutasi: 'PENGELUARAN_STARTUP',
+    nominal_mutasi: -200000,
+    keterangan: 'Banner',
+  });
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-LUNAS',
+    timestamp: '2026-11-21 09:00:00',
+    nama_layanan: 'Pulsa',
+    nama_sumber: 'Orderkuota',
+    nominal_produk: 50000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 52000,
+    mutasi_saldo: -50000,
+    fee_cash: 2000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+
+  // Remove: BON transaction + payment + orphan PAY- mutasi_kas
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-BON1',
+    timestamp: '2026-11-21 10:00:00',
+    nama_layanan: 'PLN Token',
+    nama_sumber: 'Orderkuota',
+    nama_pelanggan: 'Agus',
+    nominal_produk: 100000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 0,
+    mutasi_saldo: -100000,
+    fee_cash: 3000,
+    fee_saldo: 0,
+    status_bayar: 'BON',
+    nominal_tagihan: 103000,
+  });
+  snap = applyOptimisticMutation(snap, 'pay_bon', {
+    id_pembayaran: 'PAY-BON1',
+    id_bon: snap.bon[0].ID_BON,
+    timestamp: '2026-11-21 12:00:00',
+    nominal_bayar: 103000,
+    metode_bayar: 'CASH',
+    catatan: 'Lunas',
+  });
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-ORPHAN',
+    timestamp: '2026-11-21 13:00:00',
+    jenis_aset: 'SALDO',
+    kategori_mutasi: 'LAINNYA',
+    nominal_mutasi: 25000,
+    keterangan: 'Orphan payment ref',
+    referensi_id: 'PAY-9999',
+  });
+
+  const purged = applyOptimisticMutation(snap, 'purge_all_bon', {});
+  assert.equal(purged.bon.length, 0);
+  assert.equal(purged.pembayaran_bon.length, 0);
+  assert.deepEqual(
+    purged.mutasi_kas.map((m) => m.ID_MUTASI).sort(),
+    ['MTS-MODAL', 'MTS-STARTUP'],
+  );
+  assert.deepEqual(
+    purged.transaksi.map((t) => t.ID_TRANSAKSI),
+    ['TRX-LUNAS'],
+  );
+  assert.equal(purged.ringkasan['SALDO CASH SAAT INI'], 852000);
+  assert.equal(purged.ringkasan['SALDO DIGITAL SAAT INI'], -50000);
+  assert.equal(purged.ringkasan['TOTAL OMZET NOMINAL'], 50000);
+  assert.equal(purged.ringkasan['TOTAL PENDAPATAN FEE'], 2000);
+  assert.equal(purged.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+  assert.equal(purged.ringkasan['JUMLAH TRANSAKSI'], 1);
+});
