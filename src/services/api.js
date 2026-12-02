@@ -51,14 +51,48 @@ export function getEnvDiagnostics() {
 export class ApiError extends Error {
   constructor(
     message,
-    { isNetworkError = false, isUnauthorized = false, isTimeout = false } = {},
+    {
+      isNetworkError = false,
+      isUnauthorized = false,
+      isPermissionError = false,
+      isTimeout = false,
+    } = {},
   ) {
     super(message);
     this.name = "ApiError";
     this.isNetworkError = isNetworkError;
     this.isUnauthorized = isUnauthorized;
+    this.isPermissionError = isPermissionError;
     this.isTimeout = isTimeout;
   }
+}
+
+export function classifyAppsScriptError(rawError, httpStatus = 200) {
+  const msg = String(rawError || "").trim();
+  if (httpStatus === 401 || /unauthorized/i.test(msg)) {
+    return {
+      isUnauthorized: true,
+      isPermissionError: false,
+      message: "API Key tidak cocok dengan Apps Script (Unauthorized).",
+    };
+  }
+  if (
+    /tidak memiliki izin|permission to access|requested document|akses.*dokumen/i.test(
+      msg,
+    )
+  ) {
+    return {
+      isUnauthorized: false,
+      isPermissionError: true,
+      message:
+        "Apps Script tidak memiliki izin mengakses Google Sheets. Pastikan Web App di-deploy sebagai 'Execute as: Me' dan akun Google tersebut adalah Pemilik/Editor Spreadsheet.",
+    };
+  }
+  return {
+    isUnauthorized: false,
+    isPermissionError: false,
+    message: msg,
+  };
 }
 
 export async function callAppsScript(action, data = {}) {
@@ -94,14 +128,15 @@ export async function callAppsScript(action, data = {}) {
         );
       }
 
-      if (
-        response.status === 401 ||
-        /unauthorized/i.test(String(parsed?.error || ""))
-      ) {
-        throw new ApiError(
-          "API Key tidak cocok dengan Apps Script (Unauthorized).",
-          { isUnauthorized: true },
-        );
+      const classified = classifyAppsScriptError(
+        parsed?.error,
+        response.status,
+      );
+      if (classified.isUnauthorized || classified.isPermissionError) {
+        throw new ApiError(classified.message, {
+          isUnauthorized: classified.isUnauthorized,
+          isPermissionError: classified.isPermissionError,
+        });
       }
 
       // WHY: LockService contention returns { ok: false, retryable: true }; short backoff avoids surfacing transient clashes to the cashier.

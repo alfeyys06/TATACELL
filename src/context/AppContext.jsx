@@ -55,11 +55,21 @@ export function AppProvider({ children }) {
   );
   const [activeTab, setActiveTab] = useState("dashboard");
   const [toasts, setToasts] = useState([]);
-  const [serverAuthError, setServerAuthError] = useState("");
+  const [serverIssue, setServerIssue] = useState(null);
   const [bootstrapFallback, setBootstrapFallback] = useState(false);
 
   const envDiagnostics = getEnvDiagnostics();
   const syncingRef = useRef(false);
+  const mutatingEpochRef = useRef(0);
+
+  const recordServerIssue = useCallback((err) => {
+    if (!(err instanceof ApiError)) return;
+    if (err.isUnauthorized) {
+      setServerIssue({ type: "auth", message: err.message });
+    } else if (err.isPermissionError) {
+      setServerIssue({ type: "permission", message: err.message });
+    }
+  }, []);
 
   const addToast = useCallback((type, message) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -86,10 +96,13 @@ export function AppProvider({ children }) {
         setBootstrapFallback(true);
         return false;
       }
+      const epochStart = mutatingEpochRef.current;
       try {
         const res = await callAppsScript("bootstrap", { limit: 100 });
-        setServerAuthError("");
+        setServerIssue(null);
         setBootstrapFallback(false);
+        // WHY: Ignore stale bootstrap snapshots if a local mutation ran while bootstrap was in flight.
+        if (epochStart !== mutatingEpochRef.current) return true;
         let fresh = normalizeBootstrapData(res);
 
         // WHY: Re-apply any unsynced offline mutations on top of server snapshot so pending local work is never hidden.
@@ -103,16 +116,14 @@ export function AppProvider({ children }) {
         return true;
       } catch (err) {
         setBootstrapFallback(true);
-        if (err instanceof ApiError && err.isUnauthorized) {
-          setServerAuthError(err.message);
-        }
+        recordServerIssue(err);
         if (!silent) {
           addToast("error", err.message);
         }
         return false;
       }
     },
-    [envDiagnostics.isConfigured, addToast],
+    [envDiagnostics.isConfigured, addToast, recordServerIssue],
   );
 
   const processSyncQueue = useCallback(
@@ -196,9 +207,7 @@ export function AppProvider({ children }) {
                 }
                 break;
               }
-              if (err instanceof ApiError && err.isUnauthorized) {
-                setServerAuthError(err.message);
-              }
+              recordServerIssue(err);
               for (const item of chunk) {
                 await updateSyncItem(item.id, {
                   status: "failed",
@@ -223,6 +232,7 @@ export function AppProvider({ children }) {
                 });
                 break;
               }
+              recordServerIssue(err);
               // WHY: Non-network server validation errors are marked 'failed' so the user can inspect, fix, or discard them instead of looping forever.
               await updateSyncItem(item.id, {
                 status: "failed",
@@ -253,11 +263,18 @@ export function AppProvider({ children }) {
 
       return { synced, failed };
     },
-    [envDiagnostics.isConfigured, addToast, refreshQueue, fetchBootstrap],
+    [
+      envDiagnostics.isConfigured,
+      addToast,
+      refreshQueue,
+      fetchBootstrap,
+      recordServerIssue,
+    ],
   );
 
   const mutate = useCallback(
     async (action, payload, successMsg = "Data berhasil disimpan.") => {
+      mutatingEpochRef.current++;
       const applyLocal = async () => {
         let nextSnap;
         setSnapshot((prev) => {
@@ -287,7 +304,7 @@ export function AppProvider({ children }) {
               : action === "purge_all_bon"
                 ? await purgeAllBonApi()
                 : await callAppsScript(action, payload);
-        setServerAuthError("");
+        setServerIssue(null);
         setSnapshot((prev) => {
           const nextSnap = applyOptimisticMutation(prev, action, payload);
           if (res?.ringkasan) {
@@ -309,14 +326,12 @@ export function AppProvider({ children }) {
           );
           return { ok: true, offline: true };
         }
-        if (err instanceof ApiError && err.isUnauthorized) {
-          setServerAuthError(err.message);
-        }
+        recordServerIssue(err);
         addToast("error", err.message);
         throw err;
       }
     },
-    [envDiagnostics.isConfigured, addToast, refreshQueue],
+    [envDiagnostics.isConfigured, addToast, refreshQueue, recordServerIssue],
   );
 
   const retryQueueItem = useCallback(
@@ -374,6 +389,7 @@ export function AppProvider({ children }) {
           ? Boolean(options.keepPengeluaranKas)
           : false;
 
+      mutatingEpochRef.current++;
       let offlineMode = false;
       let serverRingkasan = null;
       if (navigator.onLine && envDiagnostics.isConfigured) {
@@ -382,15 +398,13 @@ export function AppProvider({ children }) {
             includeNomor,
             keepPengeluaranKas,
           });
-          setServerAuthError("");
+          setServerIssue(null);
           serverRingkasan = res?.ringkasan || null;
         } catch (err) {
           if (err instanceof ApiError && err.isNetworkError) {
             offlineMode = true;
           } else {
-            if (err instanceof ApiError && err.isUnauthorized) {
-              setServerAuthError(err.message);
-            }
+            recordServerIssue(err);
             addToast("error", err.message);
             throw err;
           }
@@ -424,7 +438,7 @@ export function AppProvider({ children }) {
       );
       return { ok: true, offline: offlineMode };
     },
-    [envDiagnostics.isConfigured, addToast, refreshQueue],
+    [envDiagnostics.isConfigured, addToast, refreshQueue, recordServerIssue],
   );
 
   // Initial Stale-While-Revalidate Boot
@@ -511,7 +525,9 @@ export function AppProvider({ children }) {
         addToast,
         dismissToast,
         envDiagnostics,
-        serverAuthError,
+        serverIssue,
+        serverAuthError:
+          serverIssue?.type === "auth" ? serverIssue.message : "",
         usingOfflineFallback:
           envDiagnostics.isConfigured && (!isOnline || bootstrapFallback),
         mutate,

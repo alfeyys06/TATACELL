@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BookUser,
   CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
-  SlidersHorizontal,
 } from "lucide-react";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
@@ -16,6 +16,12 @@ import {
   nowTimeInput,
   todayDateInput,
 } from "../utils/format.js";
+import {
+  computeTransactionAccounting,
+  inferDefaultFlow,
+  toSafeNumber,
+  TRANSACTION_FLOWS,
+} from "../utils/transactionMath.js";
 
 const POPULAR_CHIPS = [
   "Pulsa",
@@ -25,6 +31,7 @@ const POPULAR_CHIPS = [
   "Transfer Bank (TF)",
   "Tarik Tunai (Tartun)",
 ];
+
 const NOMINAL_PRESETS = [
   { value: 10000, label: "10rb" },
   { value: 20000, label: "20rb" },
@@ -32,6 +39,12 @@ const NOMINAL_PRESETS = [
   { value: 50000, label: "50rb" },
   { value: 100000, label: "100rb" },
   { value: 200000, label: "200rb" },
+];
+
+const FEE_MODES = [
+  { id: "CASH", label: "Fee Cash" },
+  { id: "SALDO", label: "Fee Saldo" },
+  { id: "BOTH", label: "Keduanya" },
 ];
 
 function inferJenisNomor(serviceName) {
@@ -42,21 +55,38 @@ function inferJenisNomor(serviceName) {
   return "HP / Pulsa";
 }
 
+function formatSigned(val) {
+  return `${val > 0 ? "+" : ""}${formatRupiah(val)}`;
+}
+
 export function TransaksiPage() {
   const { snapshot, layananList, mutate } = useApp();
 
+  // Tanggal & Jam
   const [tanggalTrx, setTanggalTrx] = useState(todayDateInput);
   const [jamTrx, setJamTrx] = useState(nowTimeInput);
   const [showTimeInput, setShowTimeInput] = useState(false);
+
+  // Langkah 1 & 2: Layanan & Alur Transaksi
   const [namaLayanan, setNamaLayanan] = useState(
     () => layananList[0]?.NAMA_NILAI || "Pulsa",
   );
-  const [arahMutasi, setArahMutasi] = useState("KELUAR_SALDO");
-  const [nominalProduk, setNominalProduk] = useState("");
-  const [feeCash, setFeeCash] = useState("2000");
-  const [feeSaldo, setFeeSaldo] = useState("0");
+  const [arahMutasi, setArahMutasi] = useState(() =>
+    inferDefaultFlow(layananList[0]?.NAMA_NILAI || "Pulsa"),
+  );
   const [customCash, setCustomCash] = useState("");
   const [customSaldo, setCustomSaldo] = useState("");
+
+  // Langkah 3: Nominal Pokok
+  const [nominalProduk, setNominalProduk] = useState("");
+
+  // Langkah 4: Konfirmasi Fee Terpadu
+  const [hasFee, setHasFee] = useState(false);
+  const [feeMode, setFeeMode] = useState("CASH");
+  const [feeCashInput, setFeeCashInput] = useState("");
+  const [feeSaldoInput, setFeeSaldoInput] = useState("");
+
+  // Langkah 5: Status & Detail Opsional
   const [statusBayar, setStatusBayar] = useState("LUNAS");
   const [namaPelanggan, setNamaPelanggan] = useState("");
   const [nomorTujuan, setNomorTujuan] = useState("");
@@ -64,8 +94,8 @@ export function TransaksiPage() {
   const [nominalTagihan, setNominalTagihan] = useState("");
   const [jatuhTempo, setJatuhTempo] = useState("");
   const [catatan, setCatatan] = useState("");
-  const [showSecondary, setShowSecondary] = useState(false);
-  const [showManualMutation, setShowManualMutation] = useState(false);
+  const [showOptional, setShowOptional] = useState(false);
+
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -85,47 +115,46 @@ export function TransaksiPage() {
     );
 
   const isBackdated = tanggalTrx !== todayDateInput();
-  const numNominal = Number(nominalProduk) || 0;
-  const numFeeCash = Number(feeCash) || 0;
-  const numFeeSaldo = Number(feeSaldo) || 0;
-  const totalFee = numFeeCash + numFeeSaldo;
+  const numNominal = toSafeNumber(nominalProduk);
 
-  const computedFlow = useMemo(() => {
-    if (arahMutasi === "CUSTOM") {
-      return {
-        cash: statusBayar === "BON" ? 0 : Number(customCash) || 0,
-        saldo: Number(customSaldo) || 0,
-      };
-    }
-    if (arahMutasi === "MASUK_SALDO") {
-      return {
-        cash: statusBayar === "BON" ? 0 : -numNominal,
-        saldo: numNominal + numFeeSaldo,
-      };
-    }
-    return {
-      cash: statusBayar === "BON" ? 0 : numNominal + numFeeCash,
-      saldo: -(numNominal - numFeeSaldo),
-    };
-  }, [
-    arahMutasi,
-    statusBayar,
-    numNominal,
-    numFeeCash,
-    numFeeSaldo,
-    customCash,
-    customSaldo,
-  ]);
-
-  const defaultTagihan = numNominal + numFeeCash;
+  const accounting = useMemo(
+    () =>
+      computeTransactionAccounting({
+        nominalProduk,
+        arahMutasi,
+        hasFee,
+        feeMode,
+        feeCashInput,
+        feeSaldoInput,
+        customCash,
+        customSaldo,
+        statusBayar,
+      }),
+    [
+      nominalProduk,
+      arahMutasi,
+      hasFee,
+      feeMode,
+      feeCashInput,
+      feeSaldoInput,
+      customCash,
+      customSaldo,
+      statusBayar,
+    ],
+  );
 
   const handleSelectService = (serviceName) => {
     setNamaLayanan(serviceName);
-    if (/tarik tunai|tartun|pkh/i.test(serviceName)) {
-      setArahMutasi("MASUK_SALDO");
-    } else {
-      setArahMutasi("KELUAR_SALDO");
+    setArahMutasi(inferDefaultFlow(serviceName));
+  };
+
+  const handleToggleFee = (nextHasFee) => {
+    setHasFee(nextHasFee);
+    if (!nextHasFee) {
+      setFeeCashInput("");
+      setFeeSaldoInput("");
     }
+    setErrors((prev) => ({ ...prev, feeCash: undefined, feeSaldo: undefined }));
   };
 
   const handleToggleStatus = (nextStatus) => {
@@ -140,18 +169,32 @@ export function TransaksiPage() {
     if (!tanggalTrx) nextErr.tanggalTrx = "Tanggal transaksi wajib diisi.";
     if (!namaLayanan)
       nextErr.namaLayanan = "Pilih jenis layanan terlebih dahulu.";
-    if (!Number.isFinite(numNominal) || numNominal <= 0) {
-      nextErr.nominalProduk = "Nominal produk harus lebih dari 0.";
+    if (!Number.isFinite(Number(nominalProduk)) || numNominal <= 0) {
+      nextErr.nominalProduk = "Nominal pokok harus lebih dari 0.";
     }
-    if (numFeeCash < 0) nextErr.feeCash = "Fee cash tidak boleh negatif.";
-    if (numFeeSaldo < 0) nextErr.feeSaldo = "Fee saldo tidak boleh negatif.";
+    if (hasFee) {
+      if (
+        (feeMode === "CASH" || feeMode === "BOTH") &&
+        toSafeNumber(feeCashInput) < 0
+      ) {
+        nextErr.feeCash = "Fee cash tidak boleh negatif.";
+      }
+      if (
+        (feeMode === "SALDO" || feeMode === "BOTH") &&
+        toSafeNumber(feeSaldoInput) < 0
+      ) {
+        nextErr.feeSaldo = "Fee saldo tidak boleh negatif.";
+      }
+    }
     if (statusBayar === "BON") {
       if (!namaPelanggan.trim()) {
         nextErr.namaPelanggan =
           "Nama pelanggan wajib diisi untuk transaksi BON.";
       }
       const tagihanVal =
-        nominalTagihan !== "" ? Number(nominalTagihan) : defaultTagihan;
+        nominalTagihan !== ""
+          ? Number(nominalTagihan)
+          : accounting.suggestedTagihan;
       if (!Number.isFinite(tagihanVal) || tagihanVal <= 0) {
         nextErr.nominalTagihan = "Nominal tagihan BON harus lebih dari 0.";
       }
@@ -168,28 +211,27 @@ export function TransaksiPage() {
     try {
       const normalizedTime =
         jamTrx.length === 5 ? `${jamTrx}:00` : jamTrx || nowTimeInput();
-      const formattedTimestamp = `${tanggalTrx} ${normalizedTime}`;
 
-      // WHY: Keep nama_sumber in payload as '' to preserve the 7-sheet Apps Script API contract without exposing an unnecessary dropdown.
+      // WHY: Keep nama_sumber in payload as '' to preserve the 7-sheet Apps Script API contract.
       const payload = {
         id_transaksi: generateClientId("TRX"),
-        timestamp: formattedTimestamp,
+        timestamp: `${tanggalTrx} ${normalizedTime}`,
         nama_layanan: namaLayanan,
         nama_sumber: "",
         nama_pelanggan: namaPelanggan.trim() || "Umum",
         nomor_tujuan: trimmedNomor,
-        nominal_produk: numNominal,
-        arah_mutasi: arahMutasi,
-        mutasi_cash: computedFlow.cash,
-        mutasi_saldo: computedFlow.saldo,
-        fee_cash: numFeeCash,
-        fee_saldo: numFeeSaldo,
+        nominal_produk: accounting.nominalProduk,
+        arah_mutasi: accounting.arahMutasi,
+        mutasi_cash: accounting.mutasiCash,
+        mutasi_saldo: accounting.mutasiSaldo,
+        fee_cash: accounting.feeCash,
+        fee_saldo: accounting.feeSaldo,
         status_bayar: statusBayar,
         nominal_tagihan:
           statusBayar === "BON"
             ? nominalTagihan !== ""
               ? Number(nominalTagihan)
-              : defaultTagihan
+              : accounting.suggestedTagihan
             : 0,
         jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
         catatan: catatan.trim(),
@@ -217,6 +259,11 @@ export function TransaksiPage() {
       }
 
       setNominalProduk("");
+      setCustomCash("");
+      setCustomSaldo("");
+      setHasFee(false);
+      setFeeCashInput("");
+      setFeeSaldoInput("");
       setNomorTujuan("");
       setCatatan("");
       setNominalTagihan("");
@@ -238,13 +285,14 @@ export function TransaksiPage() {
           Transaksi Baru
         </h1>
         <p className="text-[11px] sm:text-xs text-slate-500">
-          Input cepat kasir tanpa field yang tidak diperlukan.
+          Alur kasir terpandu 5 langkah dengan perhitungan saldo bebas duplikasi
+          fee.
         </p>
       </div>
 
       <GlassCard>
         <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-          {/* 1. Tanggal & Backdate */}
+          {/* Tanggal & Backdate */}
           <div className="space-y-2">
             <div className="flex items-end gap-2">
               <div className="flex-1">
@@ -303,7 +351,7 @@ export function TransaksiPage() {
                     className="w-3.5 h-3.5 text-amber-600 shrink-0"
                     aria-hidden="true"
                   />
-                  Mode Input Tanggal Sebelumnya ({tanggalTrx})
+                  Mode Tanggal Sebelumnya ({tanggalTrx})
                 </span>
                 <button
                   type="button"
@@ -319,13 +367,13 @@ export function TransaksiPage() {
             )}
           </div>
 
-          {/* 2. Jenis Layanan */}
-          <div className="space-y-1.5">
+          {/* Langkah 1: Pilih Jenis Layanan */}
+          <div className="space-y-1.5 pt-1 border-t border-violet-100/80">
             <label
               htmlFor="trx-layanan"
-              className="block text-[11px] font-semibold text-slate-600"
+              className="block text-[11px] font-bold text-violet-800"
             >
-              Jenis Layanan *
+              1. Pilih Jenis Layanan *
             </label>
             <div className="flex flex-wrap gap-1.5">
               {POPULAR_CHIPS.map((chip) => (
@@ -362,52 +410,79 @@ export function TransaksiPage() {
             )}
           </div>
 
-          {/* Nomor Tujuan (Opsional) */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label
-                htmlFor="trx-nomor"
-                className="block text-[11px] font-semibold text-slate-600"
-              >
-                Nomor Tujuan (Opsional)
-              </label>
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
-              >
-                <BookUser className="w-3.5 h-3.5" aria-hidden="true" />
-                Pilih dari Buku Nomor
-              </button>
+          {/* Langkah 2: Jenis Alur Transaksi (Cash / Saldo) */}
+          <div className="space-y-1.5 pt-1 border-t border-violet-100/80">
+            <p className="text-[11px] font-bold text-violet-800">
+              2. Jenis Alur Transaksi (Pokok Cash / Saldo)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {TRANSACTION_FLOWS.map((flow) => (
+                <button
+                  key={flow.id}
+                  type="button"
+                  onClick={() => setArahMutasi(flow.id)}
+                  className={`text-left px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                    arahMutasi === flow.id
+                      ? "bg-violet-50 border-violet-500 ring-1 ring-violet-400/40"
+                      : "bg-white/75 border-violet-200/70 hover:bg-violet-50/40"
+                  }`}
+                >
+                  <p className="text-[11px] font-bold text-slate-800 leading-tight">
+                    {flow.label}
+                  </p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    {flow.short}
+                  </p>
+                </button>
+              ))}
             </div>
-            <input
-              id="trx-nomor"
-              type="text"
-              value={nomorTujuan}
-              onChange={(e) => setNomorTujuan(e.target.value)}
-              placeholder="Boleh dikosongkan (08xx / No Meter PLN / Rekening)"
-              className="glass-input font-mono tabular-nums"
-            />
-            {isNewNumber && (
-              <label className="mt-1.5 inline-flex items-center gap-2 text-[11px] text-violet-800 font-medium cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={saveToBukuNomor}
-                  onChange={(e) => setSaveToBukuNomor(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
-                />
-                Simpan ke Buku Nomor
-              </label>
+
+            {arahMutasi === "CUSTOM" && (
+              <div className="grid grid-cols-2 gap-2 pt-1 animate-fade-in-up">
+                <div>
+                  <label
+                    htmlFor="trx-custom-cash"
+                    className="block text-[11px] font-semibold text-slate-600 mb-1"
+                  >
+                    Mutasi Cash Pokok
+                  </label>
+                  <input
+                    id="trx-custom-cash"
+                    type="number"
+                    disabled={statusBayar === "BON"}
+                    value={statusBayar === "BON" ? "0" : customCash}
+                    onChange={(e) => setCustomCash(e.target.value)}
+                    placeholder="49220 atau -100000"
+                    className="glass-input font-mono tabular-nums disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="trx-custom-saldo"
+                    className="block text-[11px] font-semibold text-slate-600 mb-1"
+                  >
+                    Mutasi Saldo Pokok
+                  </label>
+                  <input
+                    id="trx-custom-saldo"
+                    type="number"
+                    value={customSaldo}
+                    onChange={(e) => setCustomSaldo(e.target.value)}
+                    placeholder="-49220 atau 100000"
+                    className="glass-input font-mono tabular-nums"
+                  />
+                </div>
+              </div>
             )}
           </div>
 
-          {/* 3. Nominal Produk */}
-          <div>
+          {/* Langkah 3: Input Nominal Pokok */}
+          <div className="pt-1 border-t border-violet-100/80">
             <label
               htmlFor="trx-nominal"
-              className="block text-[11px] font-semibold text-slate-600 mb-1"
+              className="block text-[11px] font-bold text-violet-800 mb-1"
             >
-              Nominal Produk (Rp) *
+              3. Nominal Pokok (Rp) *
             </label>
             <div className="flex flex-wrap gap-1 mb-1.5">
               {NOMINAL_PRESETS.map((preset) => (
@@ -428,7 +503,7 @@ export function TransaksiPage() {
             <input
               id="trx-nominal"
               type="number"
-              min="0"
+              min="1"
               value={nominalProduk}
               onChange={(e) => setNominalProduk(e.target.value)}
               placeholder="50000"
@@ -446,57 +521,118 @@ export function TransaksiPage() {
             )}
           </div>
 
-          {/* 4. Fee Cash & Fee Saldo */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label
-                htmlFor="trx-fee-cash"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
+          {/* Langkah 4: Konfirmasi Fee */}
+          <div className="space-y-2 pt-1 border-t border-violet-100/80">
+            <p className="text-[11px] font-bold text-violet-800">
+              4. Konfirmasi Fee (Ada Fee?)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleToggleFee(false)}
+                className={`h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                  !hasFee
+                    ? "bg-slate-800 text-white border-slate-800"
+                    : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                }`}
               >
-                Fee Cash (Rp)
-              </label>
-              <input
-                id="trx-fee-cash"
-                type="number"
-                min="0"
-                value={feeCash}
-                onChange={(e) => setFeeCash(e.target.value)}
-                className="glass-input font-mono tabular-nums"
-              />
-              {errors.feeCash && (
-                <p className="mt-1 text-[11px] text-rose-600">
-                  {errors.feeCash}
-                </p>
-              )}
+                Tidak Ada Fee
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleFee(true)}
+                className={`h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                  hasFee
+                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
+                    : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                }`}
+              >
+                Ada Fee
+              </button>
             </div>
 
-            <div>
-              <label
-                htmlFor="trx-fee-saldo"
-                className="block text-[11px] font-semibold text-slate-600 mb-1"
-              >
-                Fee Saldo (Rp)
-              </label>
-              <input
-                id="trx-fee-saldo"
-                type="number"
-                min="0"
-                value={feeSaldo}
-                onChange={(e) => setFeeSaldo(e.target.value)}
-                className="glass-input font-mono tabular-nums"
-              />
-              {errors.feeSaldo && (
-                <p className="mt-1 text-[11px] text-rose-600">
-                  {errors.feeSaldo}
-                </p>
-              )}
-            </div>
+            {hasFee && (
+              <div className="p-2.5 rounded-xl bg-violet-50/65 border border-violet-200/80 space-y-2 animate-fade-in-up">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {FEE_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setFeeMode(m.id)}
+                      className={`h-8 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                        feeMode === m.id
+                          ? "bg-violet-600 text-white border-violet-600"
+                          : "bg-white/85 text-slate-700 border-violet-200/80"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className={`grid gap-2 ${
+                    feeMode === "BOTH" ? "grid-cols-2" : "grid-cols-1"
+                  }`}
+                >
+                  {(feeMode === "CASH" || feeMode === "BOTH") && (
+                    <div>
+                      <label
+                        htmlFor="trx-fee-cash"
+                        className="block text-[11px] font-semibold text-slate-600 mb-1"
+                      >
+                        Fee Cash (Rp)
+                      </label>
+                      <input
+                        id="trx-fee-cash"
+                        type="number"
+                        min="0"
+                        value={feeCashInput}
+                        onChange={(e) => setFeeCashInput(e.target.value)}
+                        placeholder="2000"
+                        className="glass-input font-mono tabular-nums"
+                      />
+                      {errors.feeCash && (
+                        <p className="mt-1 text-[11px] text-rose-600">
+                          {errors.feeCash}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {(feeMode === "SALDO" || feeMode === "BOTH") && (
+                    <div>
+                      <label
+                        htmlFor="trx-fee-saldo"
+                        className="block text-[11px] font-semibold text-slate-600 mb-1"
+                      >
+                        Fee Saldo (Rp)
+                      </label>
+                      <input
+                        id="trx-fee-saldo"
+                        type="number"
+                        min="0"
+                        value={feeSaldoInput}
+                        onChange={(e) => setFeeSaldoInput(e.target.value)}
+                        placeholder="1000"
+                        className="glass-input font-mono tabular-nums"
+                      />
+                      {errors.feeSaldo && (
+                        <p className="mt-1 text-[11px] text-rose-600">
+                          {errors.feeSaldo}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* 5. Status Pembayaran */}
-          <div>
-            <p className="text-[11px] font-semibold text-slate-600 mb-1">
-              Status Pembayaran
+          {/* Langkah 5: Status Pembayaran & Detail */}
+          <div className="space-y-2 pt-1 border-t border-violet-100/80">
+            <p className="text-[11px] font-bold text-violet-800">
+              5. Status Pembayaran &amp; Detail
             </p>
             <div className="grid grid-cols-2 gap-2">
               {["LUNAS", "BON"].map((st) => (
@@ -516,251 +652,237 @@ export function TransaksiPage() {
                 </button>
               ))}
             </div>
-          </div>
 
-          {/* Progressive Disclosure: BON fields */}
-          {statusBayar === "BON" && (
-            <div className="space-y-2.5 p-3 rounded-xl bg-amber-50/75 border border-amber-200 animate-fade-in-up">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label
-                    htmlFor="trx-bon-pelanggan"
-                    className="block text-[11px] font-semibold text-amber-900"
-                  >
-                    Nama Pelanggan *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setPickerOpen(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
-                  >
-                    <BookUser className="w-3.5 h-3.5" aria-hidden="true" />
-                    Buku Nomor
-                  </button>
-                </div>
-                <input
-                  ref={bonNamaInputRef}
-                  id="trx-bon-pelanggan"
-                  type="text"
-                  value={namaPelanggan}
-                  onChange={(e) => setNamaPelanggan(e.target.value)}
-                  placeholder="Nama pelanggan yang berhutang"
-                  className="glass-input"
-                />
-                {errors.namaPelanggan && (
-                  <p className="mt-1 text-[11px] text-rose-600">
-                    {errors.namaPelanggan}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="trx-tagihan"
-                    className="block text-[11px] font-semibold text-amber-900 mb-1"
-                  >
-                    Tagihan (Rp)
-                  </label>
-                  <input
-                    id="trx-tagihan"
-                    type="number"
-                    min="1"
-                    value={nominalTagihan}
-                    onChange={(e) => setNominalTagihan(e.target.value)}
-                    placeholder={String(defaultTagihan || 0)}
-                    className="glass-input font-mono tabular-nums"
+            {statusBayar === "BON" && (
+              <div className="space-y-2.5 p-3 rounded-xl bg-amber-50/75 border border-amber-200 animate-fade-in-up">
+                <div className="flex items-start gap-2 rounded-lg bg-white/80 border border-amber-200/90 px-2.5 py-2 text-[11px] text-amber-900">
+                  <AlertTriangle
+                    className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
                   />
-                  <p className="mt-0.5 text-[10px] text-amber-800 font-mono tabular-nums">
-                    Default: {formatRupiah(defaultTagihan)}
-                  </p>
-                  {errors.nominalTagihan && (
+                  <span className="leading-snug">
+                    Pada status <strong>BON</strong>, uang cash &amp; fee masuk
+                    diset <strong>Rp 0</strong> terlebih dahulu dan baru dicatat
+                    saat pelunasan bon agar saldo tidak terhitung ganda.
+                  </span>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor="trx-bon-pelanggan"
+                      className="block text-[11px] font-semibold text-amber-900"
+                    >
+                      Nama Pelanggan *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
+                    >
+                      <BookUser className="w-3.5 h-3.5" aria-hidden="true" />
+                      Buku Nomor
+                    </button>
+                  </div>
+                  <input
+                    ref={bonNamaInputRef}
+                    id="trx-bon-pelanggan"
+                    type="text"
+                    value={namaPelanggan}
+                    onChange={(e) => setNamaPelanggan(e.target.value)}
+                    placeholder="Nama pelanggan yang berhutang"
+                    className="glass-input"
+                  />
+                  {errors.namaPelanggan && (
                     <p className="mt-1 text-[11px] text-rose-600">
-                      {errors.nominalTagihan}
+                      {errors.namaPelanggan}
                     </p>
                   )}
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="trx-jatuh-tempo"
-                    className="block text-[11px] font-semibold text-amber-900 mb-1"
-                  >
-                    Jatuh Tempo
-                  </label>
-                  <input
-                    id="trx-jatuh-tempo"
-                    type="date"
-                    value={jatuhTempo}
-                    onChange={(e) => setJatuhTempo(e.target.value)}
-                    className="glass-input"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Compact 1-Line Mutasi Preview + Sesuaikan Mutasi */}
-          <div className="rounded-xl bg-violet-950/[0.04] border border-violet-200/80 px-3 py-2 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums">
-                <span
-                  className={`font-bold ${computedFlow.cash >= 0 ? "text-emerald-700" : "text-rose-600"}`}
-                >
-                  Cash {computedFlow.cash > 0 ? "+" : ""}
-                  {formatRupiah(computedFlow.cash)}
-                </span>
-                <span className="text-slate-300">|</span>
-                <span
-                  className={`font-bold ${computedFlow.saldo >= 0 ? "text-emerald-700" : "text-rose-600"}`}
-                >
-                  Saldo {computedFlow.saldo > 0 ? "+" : ""}
-                  {formatRupiah(computedFlow.saldo)}
-                </span>
-                <span className="text-slate-300">|</span>
-                <span className="font-bold text-emerald-700">
-                  Fee +{formatRupiah(totalFee)}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowManualMutation((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-                <span>{showManualMutation ? "Tutup" : "Sesuaikan Mutasi"}</span>
-              </button>
-            </div>
-
-            {showManualMutation && (
-              <div className="pt-2 border-t border-violet-200/70 space-y-2 animate-fade-in-up">
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    {
-                      id: "KELUAR_SALDO",
-                      title: "Jual / Topup",
-                      desc: "Cash +, Saldo -",
-                    },
-                    {
-                      id: "MASUK_SALDO",
-                      title: "Tarik Tunai",
-                      desc: "Cash -, Saldo +",
-                    },
-                    { id: "CUSTOM", title: "Custom", desc: "Input manual" },
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setArahMutasi(m.id)}
-                      className={`text-left p-2 rounded-lg border transition-all cursor-pointer ${
-                        arahMutasi === m.id
-                          ? "bg-violet-50 border-violet-500 ring-1 ring-violet-400/40"
-                          : "bg-white/75 border-violet-200/70"
-                      }`}
-                    >
-                      <p className="text-[11px] font-bold text-slate-800">
-                        {m.title}
-                      </p>
-                      <p className="text-[10px] text-slate-500">{m.desc}</p>
-                    </button>
-                  ))}
-                </div>
-
-                {arahMutasi === "CUSTOM" && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label
-                        htmlFor="trx-custom-cash"
-                        className="block text-[11px] font-semibold text-slate-600 mb-1"
-                      >
-                        Mutasi Cash Manual
-                      </label>
-                      <input
-                        id="trx-custom-cash"
-                        type="number"
-                        value={customCash}
-                        onChange={(e) => setCustomCash(e.target.value)}
-                        placeholder="52000 atau -50000"
-                        className="glass-input font-mono tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="trx-custom-saldo"
-                        className="block text-[11px] font-semibold text-slate-600 mb-1"
-                      >
-                        Mutasi Saldo Manual
-                      </label>
-                      <input
-                        id="trx-custom-saldo"
-                        type="number"
-                        value={customSaldo}
-                        onChange={(e) => setCustomSaldo(e.target.value)}
-                        placeholder="-50000 atau 50000"
-                        className="glass-input font-mono tabular-nums"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Secondary Area: Pelanggan (for Lunas) & Catatan (Opsional) */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowSecondary((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-violet-700 cursor-pointer"
-            >
-              {showSecondary ? (
-                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>Catatan & Pelanggan (Opsional)</span>
-            </button>
-
-            {showSecondary && (
-              <div className="mt-2 pt-2 border-t border-violet-100/80 grid grid-cols-1 sm:grid-cols-2 gap-2.5 animate-fade-in-up">
-                {statusBayar !== "BON" && (
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label
-                      htmlFor="trx-pelanggan-opt"
-                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                      htmlFor="trx-tagihan"
+                      className="block text-[11px] font-semibold text-amber-900 mb-1"
                     >
-                      Nama Pelanggan (Opsional)
+                      Tagihan Piutang (Rp)
                     </label>
                     <input
-                      id="trx-pelanggan-opt"
-                      type="text"
-                      value={namaPelanggan}
-                      onChange={(e) => setNamaPelanggan(e.target.value)}
-                      placeholder="Umum / Nama Pelanggan"
+                      id="trx-tagihan"
+                      type="number"
+                      min="1"
+                      value={nominalTagihan}
+                      onChange={(e) => setNominalTagihan(e.target.value)}
+                      placeholder={String(accounting.suggestedTagihan || 0)}
+                      className="glass-input font-mono tabular-nums"
+                    />
+                    <p className="mt-0.5 text-[10px] text-amber-800 font-mono tabular-nums">
+                      Default: {formatRupiah(accounting.suggestedTagihan)}
+                    </p>
+                    {errors.nominalTagihan && (
+                      <p className="mt-1 text-[11px] text-rose-600">
+                        {errors.nominalTagihan}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="trx-jatuh-tempo"
+                      className="block text-[11px] font-semibold text-amber-900 mb-1"
+                    >
+                      Jatuh Tempo
+                    </label>
+                    <input
+                      id="trx-jatuh-tempo"
+                      type="date"
+                      value={jatuhTempo}
+                      onChange={(e) => setJatuhTempo(e.target.value)}
                       className="glass-input"
                     />
                   </div>
-                )}
-
-                <div className={statusBayar === "BON" ? "sm:col-span-2" : ""}>
-                  <label
-                    htmlFor="trx-catatan"
-                    className="block text-[11px] font-semibold text-slate-600 mb-1"
-                  >
-                    Catatan (Opsional)
-                  </label>
-                  <input
-                    id="trx-catatan"
-                    type="text"
-                    value={catatan}
-                    onChange={(e) => setCatatan(e.target.value)}
-                    placeholder="Paket 15GB / keterangan tambahan"
-                    className="glass-input"
-                  />
                 </div>
               </div>
             )}
+
+            {/* Nomor Tujuan (Opsional) */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="trx-nomor"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  Nomor Tujuan (Opsional)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 cursor-pointer"
+                >
+                  <BookUser className="w-3.5 h-3.5" aria-hidden="true" />
+                  Pilih dari Buku Nomor
+                </button>
+              </div>
+              <input
+                id="trx-nomor"
+                type="text"
+                value={nomorTujuan}
+                onChange={(e) => setNomorTujuan(e.target.value)}
+                placeholder="Boleh dikosongkan (08xx / No Meter PLN / Rekening)"
+                className="glass-input font-mono tabular-nums"
+              />
+              {isNewNumber && (
+                <label className="mt-1.5 inline-flex items-center gap-2 text-[11px] text-violet-800 font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={saveToBukuNomor}
+                    onChange={(e) => setSaveToBukuNomor(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+                  />
+                  Simpan ke Buku Nomor
+                </label>
+              )}
+            </div>
+
+            {/* Optional Catatan / Pelanggan Lunas */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowOptional((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-violet-700 cursor-pointer"
+              >
+                {showOptional ? (
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Catatan &amp; Pelanggan (Opsional)</span>
+              </button>
+
+              {showOptional && (
+                <div className="mt-2 pt-2 border-t border-violet-100/80 grid grid-cols-1 sm:grid-cols-2 gap-2 animate-fade-in-up">
+                  {statusBayar !== "BON" && (
+                    <div>
+                      <label
+                        htmlFor="trx-pelanggan-opt"
+                        className="block text-[11px] font-semibold text-slate-600 mb-1"
+                      >
+                        Nama Pelanggan (Opsional)
+                      </label>
+                      <input
+                        id="trx-pelanggan-opt"
+                        type="text"
+                        value={namaPelanggan}
+                        onChange={(e) => setNamaPelanggan(e.target.value)}
+                        placeholder="Umum / Nama Pelanggan"
+                        className="glass-input"
+                      />
+                    </div>
+                  )}
+                  <div className={statusBayar === "BON" ? "sm:col-span-2" : ""}>
+                    <label
+                      htmlFor="trx-catatan"
+                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                    >
+                      Catatan (Opsional)
+                    </label>
+                    <input
+                      id="trx-catatan"
+                      type="text"
+                      value={catatan}
+                      onChange={(e) => setCatatan(e.target.value)}
+                      placeholder="Paket 15GB / keterangan tambahan"
+                      className="glass-input"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Live Preview Dampak Saldo (Single Source of Truth matching RINGKASAN) */}
+          <div className="rounded-xl bg-violet-50/80 border border-violet-200/80 p-3 space-y-1.5 text-[11px] font-mono tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-slate-600">
+              <span className="font-sans font-semibold">Pokok:</span>
+              <span>
+                Cash {formatSigned(accounting.mutasiCash)} • Saldo{" "}
+                {formatSigned(accounting.mutasiSaldo)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-slate-600">
+              <span className="font-sans font-semibold">Fee:</span>
+              <span className="text-emerald-700 font-semibold">
+                Cash +{formatRupiah(accounting.feeCash)} • Saldo +
+                {formatRupiah(accounting.feeSaldo)}
+              </span>
+            </div>
+            <div className="pt-1.5 border-t border-violet-200/80 flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="font-sans font-bold text-slate-800">
+                Total Perubahan Saldo Akhir:
+              </span>
+              <span className="font-bold">
+                <span
+                  className={
+                    accounting.deltaCash >= 0
+                      ? "text-emerald-700"
+                      : "text-rose-600"
+                  }
+                >
+                  Cash: {formatSigned(accounting.deltaCash)}
+                </span>
+                <span className="text-slate-300 mx-1.5">•</span>
+                <span
+                  className={
+                    accounting.deltaSaldo >= 0
+                      ? "text-emerald-700"
+                      : "text-rose-600"
+                  }
+                >
+                  Saldo: {formatSigned(accounting.deltaSaldo)}
+                </span>
+              </span>
+            </div>
           </div>
 
           <button

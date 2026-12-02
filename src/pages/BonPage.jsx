@@ -27,11 +27,12 @@ import {
   formatRupiah,
   generateClientId,
   getDueDateStatus,
-  nowIsoLocal,
+  nowTimeInput,
   todayDateInput,
   toLocalDateKey,
   toSafeNumber,
 } from "../utils/format.js";
+import { getTransactionDelta } from "../utils/transactionMath.js";
 
 function BonPaymentHistory({
   payments,
@@ -439,8 +440,9 @@ export function BonPage() {
     let removedTrxCash = 0;
     let removedTrxSaldo = 0;
     for (const t of activeTrx) {
-      removedTrxCash += toSafeNumber(t.MUTASI_CASH);
-      removedTrxSaldo += toSafeNumber(t.MUTASI_SALDO);
+      const d = getTransactionDelta(t);
+      removedTrxCash += d.deltaCash;
+      removedTrxSaldo += d.deltaSaldo;
     }
 
     const paymentCount = activePay.length + orphanMutCount;
@@ -642,7 +644,7 @@ export function BonPage() {
         {
           id_pembayaran: generateClientId("PAY"),
           id_bon: selectedBon.ID_BON,
-          timestamp: nowIsoLocal(),
+          timestamp: `${todayDateInput()} ${nowTimeInput()}`,
           nominal_bayar: bayar,
           metode_bayar: metodeBayar,
           catatan: catatan.trim(),

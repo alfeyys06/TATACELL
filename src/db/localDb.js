@@ -1,5 +1,6 @@
 import Dexie from "dexie";
-import { createEmptySnapshot, EMPTY_RINGKASAN } from "../utils/schema.js";
+import { createEmptySnapshot } from "../utils/schema.js";
+import { recomputeRingkasanFromLists } from "../utils/transactionMath.js";
 
 export const localDb = new Dexie("TataCellLocalDB");
 
@@ -54,52 +55,9 @@ export async function clearSyncQueue() {
   await localDb.syncQueue.clear();
 }
 
-// WHY: Recompute 8 KPIs locally during offline mutations so Dashboard numbers remain accurate before server sync returns.
+// WHY: Recompute 8 KPIs locally during offline mutations using the exact Google Sheets RINGKASAN formula.
 export function recomputeLocalRingkasan(snapshot) {
-  const transaksi = (snapshot.transaksi || []).filter(
-    (t) => t.DIHAPUS !== "YA",
-  );
-  const mutasi = (snapshot.mutasi_kas || []).filter((m) => m.DIHAPUS !== "YA");
-  const bon = (snapshot.bon || []).filter((b) => b.DIHAPUS !== "YA");
-
-  let mutasiCash = 0;
-  let mutasiSaldo = 0;
-  for (const m of mutasi) {
-    const val = Number(m.NOMINAL_MUTASI) || 0;
-    if (m.JENIS_ASET === "CASH") mutasiCash += val;
-    if (m.JENIS_ASET === "SALDO") mutasiSaldo += val;
-  }
-
-  let trxCash = 0;
-  let trxSaldo = 0;
-  let totalOmzet = 0;
-  let totalFeeCash = 0;
-  let totalFeeSaldo = 0;
-
-  for (const t of transaksi) {
-    trxCash += Number(t.MUTASI_CASH) || 0;
-    trxSaldo += Number(t.MUTASI_SALDO) || 0;
-    totalOmzet += Number(t.NOMINAL_PRODUK) || 0;
-    totalFeeCash += Number(t.FEE_CASH) || 0;
-    totalFeeSaldo += Number(t.FEE_SALDO) || 0;
-  }
-
-  let totalPiutang = 0;
-  for (const b of bon) {
-    totalPiutang += Number(b.SISA_TAGIHAN) || 0;
-  }
-
-  return {
-    ...EMPTY_RINGKASAN,
-    "SALDO CASH SAAT INI": mutasiCash + trxCash,
-    "SALDO DIGITAL SAAT INI": mutasiSaldo + trxSaldo,
-    "TOTAL OMZET NOMINAL": totalOmzet,
-    "TOTAL FEE CASH": totalFeeCash,
-    "TOTAL FEE SALDO": totalFeeSaldo,
-    "TOTAL PENDAPATAN FEE": totalFeeCash + totalFeeSaldo,
-    "TOTAL PIUTANG TERSISA": totalPiutang,
-    "JUMLAH TRANSAKSI": transaksi.length,
-  };
+  return recomputeRingkasanFromLists(snapshot);
 }
 
 function applyBonPaymentDelta(bonList, idBon, deltaPaid) {
@@ -478,7 +436,7 @@ export function applyOptimisticMutation(snapshot, action, payload) {
         });
       }
     } else if (linkedBon) {
-      next.bon = next.bon.filter((b) => b.ID_BON !== linkedBon.ID_BON);
+      cascadeDeleteBons(next, new Set([linkedBon.ID_BON]));
     }
   } else if (action === "update_mutasi") {
     const newNominal = Number(payload.nominal_mutasi) || 0;

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  computeTransactionAccounting,
+  getTransactionDelta,
+  recomputeRingkasanFromLists,
+} from '../src/utils/transactionMath.js';
+import { classifyAppsScriptError } from '../src/services/api.js';
 import { parseAndValidateImport, parseCsvText } from '../src/utils/csv.js';
 import {
   applyOptimisticMutation,
@@ -59,7 +65,7 @@ test('applyOptimisticMutation updates Cash, Saldo, Fee, and Bon KPIs accurately'
   });
   assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 1000000);
 
-  // 2. Add LUNAS transaction (Cash +52000, Saldo -50000, Fee +2000)
+  // 2. Add LUNAS transaction (Principal Cash +50000, Saldo -50000, Fee Cash +2000 -> total Cash +52000)
   snap = applyOptimisticMutation(snap, 'add_transaksi', {
     id_transaksi: 'TRX-1',
     timestamp: '2026-11-30 09:00:00',
@@ -68,7 +74,7 @@ test('applyOptimisticMutation updates Cash, Saldo, Fee, and Bon KPIs accurately'
     nama_pelanggan: 'Umum',
     nominal_produk: 50000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 52000,
+    mutasi_cash: 50000,
     mutasi_saldo: -50000,
     fee_cash: 2000,
     fee_saldo: 0,
@@ -91,7 +97,7 @@ test('applyOptimisticMutation updates Cash, Saldo, Fee, and Bon KPIs accurately'
     arah_mutasi: 'KELUAR_SALDO',
     mutasi_cash: 0,
     mutasi_saldo: -100000,
-    fee_cash: 2500,
+    fee_cash: 0,
     fee_saldo: 0,
     status_bayar: 'BON',
     nominal_tagihan: 102500,
@@ -225,7 +231,7 @@ test('applyOptimisticMutation reset_all_data clears operational sheets and respe
     nama_sumber: 'Digipos',
     nominal_produk: 10000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 12000,
+    mutasi_cash: 10000,
     mutasi_saldo: -10000,
     fee_cash: 2000,
     fee_saldo: 0,
@@ -465,7 +471,7 @@ test('applyOptimisticMutation supports update actions and rollback on PEMBAYARAN
     nama_sumber: 'Orderkuota',
     nominal_produk: 10000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 12000,
+    mutasi_cash: 10000,
     mutasi_saldo: -10000,
     fee_cash: 2000,
     fee_saldo: 0,
@@ -479,7 +485,7 @@ test('applyOptimisticMutation supports update actions and rollback on PEMBAYARAN
     nama_pelanggan: 'Umum',
     nominal_produk: 20000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 23000,
+    mutasi_cash: 20000,
     mutasi_saldo: -20000,
     fee_cash: 3000,
     fee_saldo: 0,
@@ -508,7 +514,7 @@ test('soft_delete TRANSAKSI cancels linked BON and formatRupiah guards NaN/null 
     arah_mutasi: 'KELUAR_SALDO',
     mutasi_cash: 0,
     mutasi_saldo: -50000,
-    fee_cash: 2000,
+    fee_cash: 0,
     fee_saldo: 0,
     status_bayar: 'BON',
     nominal_tagihan: 52000,
@@ -562,7 +568,7 @@ test('dual-mode reset_all_data respects keepPengeluaranKas: false vs true', () =
     nama_sumber: 'Orderkuota',
     nominal_produk: 10000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 12000,
+    mutasi_cash: 10000,
     mutasi_saldo: -10000,
     fee_cash: 2000,
     fee_saldo: 0,
@@ -672,7 +678,7 @@ test('applyOptimisticMutation purge_all_bon wipes bon, pembayaran_bon, orphan PA
     nama_sumber: 'Orderkuota',
     nominal_produk: 50000,
     arah_mutasi: 'KELUAR_SALDO',
-    mutasi_cash: 52000,
+    mutasi_cash: 50000,
     mutasi_saldo: -50000,
     fee_cash: 2000,
     fee_saldo: 0,
@@ -690,7 +696,7 @@ test('applyOptimisticMutation purge_all_bon wipes bon, pembayaran_bon, orphan PA
     arah_mutasi: 'KELUAR_SALDO',
     mutasi_cash: 0,
     mutasi_saldo: -100000,
-    fee_cash: 3000,
+    fee_cash: 0,
     fee_saldo: 0,
     status_bayar: 'BON',
     nominal_tagihan: 103000,
@@ -730,4 +736,222 @@ test('applyOptimisticMutation purge_all_bon wipes bon, pembayaran_bon, orphan PA
   assert.equal(purged.ringkasan['TOTAL PENDAPATAN FEE'], 2000);
   assert.equal(purged.ringkasan['TOTAL PIUTANG TERSISA'], 0);
   assert.equal(purged.ringkasan['JUMLAH TRANSAKSI'], 1);
+});
+
+test('Phase 3 Audit: computeTransactionAccounting stores pure principal (zero 2x fee bug) across flows', () => {
+  // 1. Real user case: Pulsa 50.000 modal saldo 49.220, fee cash 780 -> Cash +50.000, Saldo -49.220
+  const pulsa = computeTransactionAccounting({
+    arahMutasi: 'CUSTOM',
+    nominalProduk: 50000,
+    hasFee: true,
+    feeMode: 'CASH',
+    feeCashInput: 780,
+    feeSaldoInput: 0,
+    statusBayar: 'LUNAS',
+    customCash: 49220,
+    customSaldo: -49220,
+  });
+  assert.equal(pulsa.mutasiCash, 49220);
+  assert.equal(pulsa.mutasiSaldo, -49220);
+  assert.equal(pulsa.feeCash, 780);
+  assert.equal(pulsa.deltaCash, 50000);
+  assert.equal(pulsa.deltaSaldo, -49220);
+
+  // 2. Standard KELUAR_SALDO: nominal 50.000, feeCash 2.000, feeSaldo 500 -> pure principal, fee counted 1x
+  const keluar = computeTransactionAccounting({
+    arahMutasi: 'KELUAR_SALDO',
+    nominalProduk: 50000,
+    hasFee: true,
+    feeMode: 'BOTH',
+    feeCashInput: 2000,
+    feeSaldoInput: 500,
+    statusBayar: 'LUNAS',
+  });
+  assert.equal(keluar.mutasiCash, 50000);
+  assert.equal(keluar.mutasiSaldo, -50000);
+  assert.equal(keluar.deltaCash, 52000);
+  assert.equal(keluar.deltaSaldo, -49500);
+
+  // 3. Tarik Tunai (MASUK_SALDO): nominal 100.000, feeCash 5.000 -> Cash -95.000, Saldo +100.000
+  const tarik = computeTransactionAccounting({
+    arahMutasi: 'MASUK_SALDO',
+    nominalProduk: 100000,
+    hasFee: true,
+    feeMode: 'CASH',
+    feeCashInput: 5000,
+    feeSaldoInput: 0,
+    statusBayar: 'LUNAS',
+  });
+  assert.equal(tarik.mutasiCash, -100000);
+  assert.equal(tarik.mutasiSaldo, 100000);
+  assert.equal(tarik.deltaCash, -95000);
+  assert.equal(tarik.deltaSaldo, 100000);
+
+  // Verify RINGKASAN contract adds fee exact 1x for both transactions
+  const summary = recomputeRingkasanFromLists({
+    mutasi_kas: [
+      { JENIS_ASET: 'CASH', NOMINAL_MUTASI: 500000, DIHAPUS: 'TIDAK' },
+      { JENIS_ASET: 'SALDO', NOMINAL_MUTASI: 500000, DIHAPUS: 'TIDAK' },
+    ],
+    transaksi: [
+      {
+        NOMINAL_PRODUK: 50000,
+        MUTASI_CASH: keluar.mutasiCash,
+        MUTASI_SALDO: keluar.mutasiSaldo,
+        FEE_CASH: keluar.feeCash,
+        FEE_SALDO: keluar.feeSaldo,
+        DIHAPUS: 'TIDAK',
+      },
+      {
+        NOMINAL_PRODUK: 100000,
+        MUTASI_CASH: tarik.mutasiCash,
+        MUTASI_SALDO: tarik.mutasiSaldo,
+        FEE_CASH: tarik.feeCash,
+        FEE_SALDO: tarik.feeSaldo,
+        DIHAPUS: 'TIDAK',
+      },
+    ],
+    bon: [],
+  });
+  assert.equal(summary['SALDO CASH SAAT INI'], 500000 + 52000 - 95000);
+  assert.equal(summary['SALDO DIGITAL SAAT INI'], 500000 - 49500 + 100000);
+  assert.equal(summary['TOTAL PENDAPATAN FEE'], 7500);
+
+  // 4. hasFee: false clears fee inputs even if stale values exist
+  const noFee = computeTransactionAccounting({
+    arahMutasi: 'KELUAR_SALDO',
+    nominalProduk: 25000,
+    hasFee: false,
+    feeMode: 'BOTH',
+    feeCashInput: 2500,
+    feeSaldoInput: 500,
+    statusBayar: 'LUNAS',
+  });
+  assert.equal(noFee.feeCash, 0);
+  assert.equal(noFee.feeSaldo, 0);
+  assert.equal(noFee.deltaCash, 25000);
+  assert.equal(noFee.deltaSaldo, -25000);
+});
+
+test('Phase 3 Audit: BON enforces zero cash/fee and avoids double-count upon pay_bon', () => {
+  const bonAcct = computeTransactionAccounting({
+    arahMutasi: 'KELUAR_SALDO',
+    nominalProduk: 50000,
+    hasFee: true,
+    feeMode: 'BOTH',
+    feeCashInput: 2000,
+    feeSaldoInput: 500,
+    statusBayar: 'BON',
+  });
+  assert.equal(bonAcct.mutasiCash, 0);
+  assert.equal(bonAcct.mutasiSaldo, -50000);
+  assert.equal(bonAcct.feeCash, 0);
+  assert.equal(bonAcct.feeSaldo, 0);
+  assert.equal(bonAcct.suggestedTagihan, 52000);
+
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_mutasi', {
+    id_mutasi: 'MTS-0',
+    timestamp: '2026-12-01 08:00:00',
+    jenis_aset: 'SALDO',
+    kategori_mutasi: 'MODAL_AWAL',
+    nominal_mutasi: 500000,
+    keterangan: 'Modal saldo',
+  });
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-B1',
+    timestamp: '2026-12-01 09:00:00',
+    nama_layanan: 'Pulsa 50K',
+    nama_sumber: 'Orderkuota',
+    nama_pelanggan: 'Budi',
+    nominal_produk: 50000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: bonAcct.mutasiCash,
+    mutasi_saldo: bonAcct.mutasiSaldo,
+    fee_cash: bonAcct.feeCash,
+    fee_saldo: bonAcct.feeSaldo,
+    status_bayar: 'BON',
+    nominal_tagihan: bonAcct.suggestedTagihan,
+  });
+
+  // Before BON is paid: Cash must remain 0 (no fictitious fee cash!)
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 0);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], 450000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 52000);
+
+  // After pay_bon: Cash +52.000 exact 1x, Piutang 0
+  snap = applyOptimisticMutation(snap, 'pay_bon', {
+    id_pembayaran: 'PAY-B1',
+    id_bon: snap.bon[0].ID_BON,
+    timestamp: '2026-12-01 12:00:00',
+    nominal_bayar: 52000,
+    metode_bayar: 'CASH',
+    catatan: 'Lunas',
+  });
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 52000);
+  assert.equal(snap.ringkasan['SALDO DIGITAL SAAT INI'], 450000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+
+  // Edit TRX-B1 from BON -> LUNAS removes linked BON & PAY-B1 cleanly
+  snap = applyOptimisticMutation(snap, 'update_transaksi', {
+    id_transaksi: 'TRX-B1',
+    timestamp: '2026-12-01 09:00:00',
+    nama_layanan: 'Pulsa 50K',
+    nama_sumber: 'Orderkuota',
+    nama_pelanggan: 'Budi',
+    nominal_produk: 50000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 50000,
+    mutasi_saldo: -50000,
+    fee_cash: 2000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+  assert.equal(snap.bon.length, 0);
+  assert.equal(snap.pembayaran_bon.length, 0);
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 52000);
+  assert.equal(snap.ringkasan['TOTAL PIUTANG TERSISA'], 0);
+
+  // Closing balance matches RINGKASAN
+  const daily = computeDailyClosingBalances(snap);
+  assert.deepEqual(daily.get('2026-12-01'), { cashAkhir: 52000, saldoAkhir: 450000 });
+  const delta = getTransactionDelta(snap.transaksi[0]);
+  assert.equal(delta.deltaCash, 52000);
+  assert.equal(delta.deltaSaldo, -50000);
+  assert.equal(delta.totalFee, 2000);
+});
+
+test('Phase 3 Audit: CSV transaksi defaults enforce pure principal and zero BON fee', () => {
+  const csv = [
+    'NAMA_LAYANAN,NAMA_SUMBER,NOMINAL_PRODUK,ARAH_MUTASI,FEE_CASH,STATUS_BAYAR,NAMA_PELANGGAN',
+    'Pulsa 50K,Orderkuota,50000,KELUAR_SALDO,2000,LUNAS,Umum',
+    'Token 100K,Orderkuota,100000,KELUAR_SALDO,3000,BON,Pak Ali',
+  ].join('\n');
+  const parsed = parseAndValidateImport({
+    targetSheet: 'TRANSAKSI',
+    fileName: 'import.csv',
+    fileText: csv,
+  });
+  assert.equal(parsed.errors.length, 0);
+  // LUNAS row: mutasi_cash must be 50000 (not 52000!)
+  assert.equal(parsed.validRows[0].payload.mutasi_cash, 50000);
+  assert.equal(parsed.validRows[0].payload.mutasi_saldo, -50000);
+  assert.equal(parsed.validRows[0].payload.fee_cash, 2000);
+  // BON row: mutasi_cash=0, fee_cash=0, suggested tagihan=103000
+  assert.equal(parsed.validRows[1].payload.mutasi_cash, 0);
+  assert.equal(parsed.validRows[1].payload.mutasi_saldo, -100000);
+  assert.equal(parsed.validRows[1].payload.fee_cash, 0);
+  assert.equal(parsed.validRows[1].payload.nominal_tagihan, 103000);
+});
+
+test('Phase 3 Audit: classifyAppsScriptError flags Google document permission error', () => {
+  const perm = classifyAppsScriptError(
+    'Anda tidak memiliki izin untuk mengakses dokumen yang diminta.',
+  );
+  assert.equal(perm.isPermissionError, true);
+  assert.equal(perm.isUnauthorized, false);
+
+  const auth = classifyAppsScriptError('Unauthorized: invalid API key', 401);
+  assert.equal(auth.isUnauthorized, true);
+  assert.equal(auth.isPermissionError, false);
 });

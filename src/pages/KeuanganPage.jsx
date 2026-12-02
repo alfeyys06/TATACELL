@@ -25,7 +25,12 @@ import {
   isDateKeyInRange,
   todayDateInput,
   toDateKey,
+  toSafeNumber,
 } from "../utils/format.js";
+import {
+  computeTransactionAccounting,
+  getTransactionDelta,
+} from "../utils/transactionMath.js";
 
 function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
   const { mutate } = useApp();
@@ -73,8 +78,21 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [canceling, setCanceling] = useState(false);
 
-  const restoreCash = -(Number(trx.MUTASI_CASH) || 0);
-  const restoreSaldo = -(Number(trx.MUTASI_SALDO) || 0);
+  const origDelta = getTransactionDelta(trx);
+  const restoreCash = -origDelta.deltaCash;
+  const restoreSaldo = -origDelta.deltaSaldo;
+
+  const editPreview = computeTransactionAccounting({
+    nominalProduk,
+    arahMutasi: "CUSTOM",
+    hasFee: toSafeNumber(feeCash) > 0 || toSafeNumber(feeSaldo) > 0,
+    feeMode: "BOTH",
+    feeCashInput: feeCash,
+    feeSaldoInput: feeSaldo,
+    customCash: mutasiCash,
+    customSaldo: mutasiSaldo,
+    statusBayar,
+  });
 
   const formatSignedRestore = (val) =>
     `${val > 0 ? "+" : ""}${formatRupiah(val)}`;
@@ -100,8 +118,6 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
     e.preventDefault();
     if (submitting || canceling) return;
     const numProduk = Number(nominalProduk);
-    const numMutCash = Number(mutasiCash);
-    const numMutSaldo = Number(mutasiSaldo);
     const numFeeCash = Number(feeCash);
     const numFeeSaldo = Number(feeSaldo);
 
@@ -109,6 +125,12 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
     if (!namaLayanan.trim()) return setError("Jenis layanan wajib dipilih.");
     if (!Number.isFinite(numProduk) || numProduk <= 0) {
       return setError("Nominal produk harus lebih dari 0.");
+    }
+    if (!Number.isFinite(numFeeCash) || numFeeCash < 0) {
+      return setError("Fee cash tidak boleh negatif.");
+    }
+    if (!Number.isFinite(numFeeSaldo) || numFeeSaldo < 0) {
+      return setError("Fee saldo tidak boleh negatif.");
     }
     if (statusBayar === "BON" && !namaPelanggan.trim()) {
       return setError("Nama pelanggan wajib diisi untuk transaksi BON.");
@@ -129,19 +151,18 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
           nama_sumber: trx.NAMA_SUMBER || "Orderkuota",
           nama_pelanggan: namaPelanggan.trim() || "Umum",
           nomor_tujuan: nomorTujuan.trim(),
-          nominal_produk: numProduk,
+          nominal_produk: editPreview.nominalProduk,
           arah_mutasi: trx.ARAH_MUTASI || "KELUAR_SALDO",
-          mutasi_cash: Number.isFinite(numMutCash) ? numMutCash : 0,
-          mutasi_saldo: Number.isFinite(numMutSaldo) ? numMutSaldo : 0,
-          fee_cash: Number.isFinite(numFeeCash) ? numFeeCash : 0,
-          fee_saldo: Number.isFinite(numFeeSaldo) ? numFeeSaldo : 0,
+          mutasi_cash: editPreview.mutasiCash,
+          mutasi_saldo: editPreview.mutasiSaldo,
+          fee_cash: editPreview.feeCash,
+          fee_saldo: editPreview.feeSaldo,
           status_bayar: statusBayar,
           nominal_tagihan:
             statusBayar === "BON"
               ? Math.max(
                   1,
-                  Number(nominalTagihan) ||
-                    numProduk + (Number.isFinite(numFeeCash) ? numFeeCash : 0),
+                  Number(nominalTagihan) || editPreview.suggestedTagihan,
                 )
               : 0,
           jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
@@ -336,14 +357,15 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
                 htmlFor="etrx-mcash"
                 className="block text-[11px] font-semibold text-slate-600 mb-1"
               >
-                Mutasi Cash
+                Mutasi Cash Pokok
               </label>
               <input
                 id="etrx-mcash"
                 type="number"
-                value={mutasiCash}
+                disabled={statusBayar === "BON"}
+                value={statusBayar === "BON" ? "0" : mutasiCash}
                 onChange={(e) => setMutasiCash(e.target.value)}
-                className="glass-input font-mono tabular-nums"
+                className="glass-input font-mono tabular-nums disabled:opacity-60"
               />
             </div>
             <div>
@@ -375,9 +397,10 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
                 id="etrx-fcash"
                 type="number"
                 min="0"
-                value={feeCash}
+                disabled={statusBayar === "BON"}
+                value={statusBayar === "BON" ? "0" : feeCash}
                 onChange={(e) => setFeeCash(e.target.value)}
-                className="glass-input font-mono tabular-nums"
+                className="glass-input font-mono tabular-nums disabled:opacity-60"
               />
             </div>
             <div>
@@ -391,9 +414,10 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
                 id="etrx-fsaldo"
                 type="number"
                 min="0"
-                value={feeSaldo}
+                disabled={statusBayar === "BON"}
+                value={statusBayar === "BON" ? "0" : feeSaldo}
                 onChange={(e) => setFeeSaldo(e.target.value)}
-                className="glass-input font-mono tabular-nums"
+                className="glass-input font-mono tabular-nums disabled:opacity-60"
               />
             </div>
           </div>
@@ -423,40 +447,58 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
           </div>
 
           {statusBayar === "BON" && (
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-amber-50/75 border border-amber-200">
-              <div>
-                <label
-                  htmlFor="etrx-tagihan"
-                  className="block text-[11px] font-semibold text-amber-900 mb-1"
-                >
-                  Tagihan Bon
-                </label>
-                <input
-                  id="etrx-tagihan"
-                  type="number"
-                  min="1"
-                  value={nominalTagihan}
-                  onChange={(e) => setNominalTagihan(e.target.value)}
-                  className="glass-input font-mono tabular-nums"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="etrx-tempo"
-                  className="block text-[11px] font-semibold text-amber-900 mb-1"
-                >
-                  Jatuh Tempo
-                </label>
-                <input
-                  id="etrx-tempo"
-                  type="date"
-                  value={jatuhTempo}
-                  onChange={(e) => setJatuhTempo(e.target.value)}
-                  className="glass-input"
-                />
+            <div className="space-y-2 p-2.5 rounded-xl bg-amber-50/75 border border-amber-200">
+              <p className="text-[10px] font-semibold text-amber-900 leading-snug">
+                Status BON: Mutasi Cash &amp; Fee pada baris TRANSAKSI otomatis
+                Rp 0 agar tidak menambah kas fiktif sebelum bon dilunasi.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="etrx-tagihan"
+                    className="block text-[11px] font-semibold text-amber-900 mb-1"
+                  >
+                    Tagihan Bon
+                  </label>
+                  <input
+                    id="etrx-tagihan"
+                    type="number"
+                    min="1"
+                    value={nominalTagihan}
+                    onChange={(e) => setNominalTagihan(e.target.value)}
+                    className="glass-input font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="etrx-tempo"
+                    className="block text-[11px] font-semibold text-amber-900 mb-1"
+                  >
+                    Jatuh Tempo
+                  </label>
+                  <input
+                    id="etrx-tempo"
+                    type="date"
+                    value={jatuhTempo}
+                    onChange={(e) => setJatuhTempo(e.target.value)}
+                    className="glass-input"
+                  />
+                </div>
               </div>
             </div>
           )}
+
+          <div className="rounded-lg bg-violet-50/70 border border-violet-200/70 px-2.5 py-1.5 text-[10px] font-mono tabular-nums flex flex-wrap items-center justify-between gap-1">
+            <span className="font-sans font-semibold text-slate-600">
+              Dampak Saldo Akhir:
+            </span>
+            <span className="font-bold text-slate-800">
+              Cash {editPreview.deltaCash > 0 ? "+" : ""}
+              {formatRupiah(editPreview.deltaCash)} • Saldo{" "}
+              {editPreview.deltaSaldo > 0 ? "+" : ""}
+              {formatRupiah(editPreview.deltaSaldo)}
+            </span>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -700,8 +742,8 @@ export function KeuanganPage() {
     for (const item of filteredEntries) {
       if (item.kind !== "TRX") continue;
       count++;
-      omzet += Number(item.trx.NOMINAL_PRODUK) || 0;
-      fee += Number(item.trx.TOTAL_FEE) || 0;
+      omzet += toSafeNumber(item.trx.NOMINAL_PRODUK);
+      fee += getTransactionDelta(item.trx).totalFee;
     }
     return { count, omzet, fee };
   }, [filteredEntries]);
@@ -746,11 +788,10 @@ export function KeuanganPage() {
       const g = groups.get(dateKey);
       g.items.push(entry);
       if (entry.kind === "TRX") {
-        const t = entry.trx;
-        g.totalFee += Number(t.TOTAL_FEE) || 0;
-        g.netCash += (Number(t.MUTASI_CASH) || 0) + (Number(t.FEE_CASH) || 0);
-        g.netSaldo +=
-          (Number(t.MUTASI_SALDO) || 0) + (Number(t.FEE_SALDO) || 0);
+        const d = getTransactionDelta(entry.trx);
+        g.totalFee += d.totalFee;
+        g.netCash += d.deltaCash;
+        g.netSaldo += d.deltaSaldo;
       } else {
         if (entry.METODE_BAYAR === "SALDO") g.netSaldo += entry.NOMINAL_BAYAR;
         else g.netCash += entry.NOMINAL_BAYAR;

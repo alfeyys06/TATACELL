@@ -18,7 +18,9 @@ import {
   formatTimeShort,
   todayDateInput,
   toLocalDateKey,
+  toSafeNumber,
 } from "../utils/format.js";
+import { getTransactionDelta } from "../utils/transactionMath.js";
 
 export function DashboardPage({ onNavigate }) {
   const { snapshot, isLoading, setActiveTab } = useApp();
@@ -29,10 +31,10 @@ export function DashboardPage({ onNavigate }) {
   };
 
   const ringkasan = snapshot.ringkasan || {};
-  const saldoCash = Number(ringkasan["SALDO CASH SAAT INI"]) || 0;
-  const saldoDigital = Number(ringkasan["SALDO DIGITAL SAAT INI"]) || 0;
+  const saldoCash = toSafeNumber(ringkasan["SALDO CASH SAAT INI"]);
+  const saldoDigital = toSafeNumber(ringkasan["SALDO DIGITAL SAAT INI"]);
   const totalAset = saldoCash + saldoDigital;
-  const totalPiutang = Number(ringkasan["TOTAL PIUTANG TERSISA"]) || 0;
+  const totalPiutang = toSafeNumber(ringkasan["TOTAL PIUTANG TERSISA"]);
 
   const activeTrx = useMemo(
     () => (snapshot.transaksi || []).filter((t) => t.DIHAPUS !== "YA"),
@@ -64,7 +66,7 @@ export function DashboardPage({ onNavigate }) {
     for (const t of activeTrx) {
       if (toLocalDateKey(t.TIMESTAMP) === todayKey) {
         count++;
-        fee += Number(t.TOTAL_FEE) || 0;
+        fee += getTransactionDelta(t).totalFee;
       }
     }
     return { count, fee, todayKey };

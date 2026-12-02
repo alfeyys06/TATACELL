@@ -2,10 +2,9 @@
  * TATA CELL - Formatters, Date Helpers, WhatsApp & ID Generators
  */
 
-export function toSafeNumber(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
+import { getTransactionDelta, toSafeNumber } from "./transactionMath.js";
+
+export { toSafeNumber };
 
 export function formatRupiah(amount) {
   const num = toSafeNumber(amount);
@@ -214,9 +213,9 @@ export function computeDailyClosingBalances({
     if (!t || t.DIHAPUS === "YA") continue;
     const dateKey = toDateKey(t.TIMESTAMP) || "LAINNYA";
     const entry = ensureDate(dateKey);
-    entry.deltaCash += toSafeNumber(t.MUTASI_CASH) + toSafeNumber(t.FEE_CASH);
-    entry.deltaSaldo +=
-      toSafeNumber(t.MUTASI_SALDO) + toSafeNumber(t.FEE_SALDO);
+    const d = getTransactionDelta(t);
+    entry.deltaCash += d.deltaCash;
+    entry.deltaSaldo += d.deltaSaldo;
   }
 
   for (const m of mutasi_kas) {

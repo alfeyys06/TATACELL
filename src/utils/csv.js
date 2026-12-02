@@ -1,4 +1,5 @@
 import { SHEET_HEADERS } from "./schema.js";
+import { computeTransactionAccounting } from "./transactionMath.js";
 import {
   backupFileTimestamp,
   generateClientId,
@@ -246,19 +247,25 @@ export function parseAndValidateImport({ targetSheet, fileName, fileText }) {
         return;
       }
 
-      const feeCash = Number(rec.FEE_CASH) || 0;
-      const feeSaldo = Number(rec.FEE_SALDO) || 0;
+      const feeCashInput = Number(rec.FEE_CASH) || 0;
+      const feeSaldoInput = Number(rec.FEE_SALDO) || 0;
       const arah = String(rec.ARAH_MUTASI || "KELUAR_SALDO")
         .trim()
         .toUpperCase();
-      const defaultCash =
-        status === "BON"
-          ? 0
-          : arah === "MASUK_SALDO"
-            ? -nominal
-            : nominal + feeCash;
-      const defaultSaldo =
-        arah === "MASUK_SALDO" ? nominal + feeSaldo : -(nominal - feeSaldo);
+      const acct = computeTransactionAccounting({
+        nominalProduk: nominal,
+        arahMutasi: arah,
+        hasFee: feeCashInput > 0 || feeSaldoInput > 0,
+        feeMode:
+          feeCashInput > 0 && feeSaldoInput > 0
+            ? "BOTH"
+            : feeSaldoInput > 0
+              ? "SALDO"
+              : "CASH",
+        feeCashInput,
+        feeSaldoInput,
+        statusBayar: status,
+      });
 
       validRows.push({
         action: "add_transaksi",
@@ -273,17 +280,19 @@ export function parseAndValidateImport({ targetSheet, fileName, fileText }) {
           nominal_produk: nominal,
           arah_mutasi: arah,
           mutasi_cash:
-            rec.MUTASI_CASH !== "" && rec.MUTASI_CASH !== undefined
-              ? Number(rec.MUTASI_CASH)
-              : defaultCash,
+            status === "BON"
+              ? 0
+              : rec.MUTASI_CASH !== "" && rec.MUTASI_CASH !== undefined
+                ? Number(rec.MUTASI_CASH)
+                : acct.mutasiCash,
           mutasi_saldo:
             rec.MUTASI_SALDO !== "" && rec.MUTASI_SALDO !== undefined
               ? Number(rec.MUTASI_SALDO)
-              : defaultSaldo,
-          fee_cash: feeCash,
-          fee_saldo: feeSaldo,
+              : acct.mutasiSaldo,
+          fee_cash: acct.feeCash,
+          fee_saldo: acct.feeSaldo,
           status_bayar: status,
-          nominal_tagihan: status === "BON" ? nominal + feeCash : 0,
+          nominal_tagihan: status === "BON" ? acct.suggestedTagihan : 0,
           jatuh_tempo: "",
           catatan: String(rec.CATATAN || "").trim(),
         },
