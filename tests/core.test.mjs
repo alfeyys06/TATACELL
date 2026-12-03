@@ -16,11 +16,21 @@ import {
   buildWhatsappUrl,
   computeDailyClosingBalances,
   formatRupiah,
-  getDueDateStatus,
-  isDateKeyInRange,
-  todayDateInput,
-  toLocalDateKey,
 } from '../src/utils/format.js';
+import {
+  buildLocalTimestamp,
+  extractTime,
+  extractTimeHHMM,
+  formatDateHeaderID,
+  getDueDateStatus,
+  getNowTimestamp,
+  getTodayDateKey,
+  isDateKeyInRange,
+  toDateKey,
+} from '../src/utils/dateUtils.js';
+
+// WHY: Pin WIB so ISO-UTC conversion assertions are deterministic on any CI machine.
+process.env.TZ = 'Asia/Jakarta';
 
 test('parseCsvText handles UTF-8 BOM, quoted commas, and escaped quotes', () => {
   const raw = '\uFEFFNAMA,CATATAN\r\n"Budi, S.","Bayar ""lunas"" cepat"\r\nAni,Biasa';
@@ -160,7 +170,7 @@ test('applyOptimisticMutation add_bon computes sisa, status, and total piutang',
 });
 
 test('date helpers, due date badge, and WhatsApp URL normalization work properly', () => {
-  assert.equal(toLocalDateKey('2026-11-25 14:30:00'), '2026-11-25');
+  assert.equal(toDateKey('2026-11-25 14:30:00'), '2026-11-25');
   assert.equal(isDateKeyInRange('2026-11-25', { from: '2026-11-20', to: '2026-11-30' }), true);
   assert.equal(isDateKeyInRange('2026-11-19', { from: '2026-11-20', to: '2026-11-30' }), false);
 
@@ -168,7 +178,7 @@ test('date helpers, due date badge, and WhatsApp URL normalization work properly
   assert.equal(overdue?.tone, 'danger');
   assert.equal(overdue?.label, 'Lewat Jatuh Tempo');
 
-  const todayDue = getDueDateStatus(todayDateInput(), 'SEBAGIAN');
+  const todayDue = getDueDateStatus(getTodayDateKey(), 'SEBAGIAN');
   assert.equal(todayDue?.tone, 'warning');
   assert.equal(getDueDateStatus('2020-01-01', 'LUNAS'), null);
 
@@ -954,4 +964,89 @@ test('Phase 3 Audit: classifyAppsScriptError flags Google document permission er
   const auth = classifyAppsScriptError('Unauthorized: invalid API key', 401);
   assert.equal(auth.isUnauthorized, true);
   assert.equal(auth.isPermissionError, false);
+});
+
+test('dateUtils: toDateKey never shifts local dates and converts ISO UTC to WIB', () => {
+  assert.equal(toDateKey('2026-12-02 00:00:00'), '2026-12-02');
+  assert.equal(toDateKey('2026-12-02'), '2026-12-02');
+  assert.equal(toDateKey('2026-12-02T06:59:59'), '2026-12-02');
+  // 23:30 UTC on 1 Dec = 06:30 WIB on 2 Dec (the classic "mundur 1 hari" trap)
+  assert.equal(toDateKey('2026-12-01T23:30:00.000Z'), '2026-12-02');
+  assert.equal(toDateKey('2026-12-02T10:00:00+07:00'), '2026-12-02');
+  assert.equal(toDateKey(''), '');
+  assert.equal(toDateKey('bukan tanggal'), '');
+
+  assert.equal(extractTimeHHMM('2026-12-02 06:15:30'), '06:15');
+  assert.equal(extractTimeHHMM('2026-12-01T23:30:00.000Z'), '06:30');
+  assert.equal(extractTimeHHMM('2026-12-02'), '');
+  assert.equal(extractTime('2026-12-01T23:30:00.000Z'), '06:30:00');
+  assert.equal(extractTime('2026-12-02'), '00:00:00');
+  assert.equal(extractTime('14:05'), '14:05:00');
+});
+
+test('dateUtils: formatDateHeaderID always resolves 2026-12-02 to Rabu', () => {
+  for (const tz of ['Asia/Jakarta', 'UTC', 'America/Los_Angeles', 'Pacific/Kiritimati']) {
+    process.env.TZ = tz;
+    assert.match(formatDateHeaderID('2026-12-02'), /^Rabu, 2 Des 2026$/, tz);
+    assert.equal(toDateKey('2026-12-02 00:00:00'), '2026-12-02', tz);
+  }
+  process.env.TZ = 'Asia/Jakarta';
+  assert.match(formatDateHeaderID('2026-12-01T23:30:00.000Z'), /^Rabu/);
+  assert.equal(formatDateHeaderID(''), '-');
+});
+
+test('dateUtils: local timestamps never contain Z and edit round-trips keep the date', () => {
+  const ts = buildLocalTimestamp('2026-12-02');
+  assert.ok(ts.startsWith('2026-12-02 '), ts);
+  assert.ok(!ts.includes('Z') && !ts.includes('T'), ts);
+  assert.match(ts, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  assert.match(getNowTimestamp(), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  assert.equal(getNowTimestamp().slice(0, 10), getTodayDateKey());
+  assert.equal(buildLocalTimestamp('2026-12-02', '06:05'), '2026-12-02 06:05:00');
+
+  // Simulate open -> save Edit modal 3x, both for local strings and Sheets ISO-UTC values
+  for (const start of ['2026-12-02 06:30:00', '2026-12-01T23:30:00.000Z']) {
+    let stored = start;
+    for (let i = 0; i < 3; i++) {
+      const formDate = toDateKey(stored);
+      const formJam = extractTime(stored);
+      stored = buildLocalTimestamp(formDate, formJam);
+      assert.equal(stored, '2026-12-02 06:30:00', `${start} round ${i + 1}`);
+    }
+  }
+});
+
+test('dateUtils: BON TANGGAL_BON and CSV import normalize ISO UTC to local date', () => {
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: 'TRX-TZ',
+    timestamp: '2026-12-01T23:30:00.000Z',
+    nama_layanan: 'Pulsa',
+    nama_sumber: '',
+    nama_pelanggan: 'Rina',
+    nominal_produk: 10000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 0,
+    mutasi_saldo: -10000,
+    fee_cash: 0,
+    fee_saldo: 0,
+    status_bayar: 'BON',
+    nominal_tagihan: 12000,
+  });
+  assert.equal(snap.bon[0].TANGGAL_BON, '2026-12-02');
+
+  const parsed = parseAndValidateImport({
+    targetSheet: 'MUTASI_KAS',
+    fileName: 'mutasi.csv',
+    fileText: [
+      'TIMESTAMP,JENIS_ASET,KATEGORI_MUTASI,NOMINAL_MUTASI,KETERANGAN',
+      '2026-12-01T23:30:00.000Z,CASH,MODAL_AWAL,100000,Modal',
+      '2026-12-02,CASH,MODAL_AWAL,50000,Modal 2',
+      'kemarin,CASH,MODAL_AWAL,50000,Salah',
+    ].join('\n'),
+  });
+  assert.equal(parsed.validRows[0].payload.timestamp, '2026-12-02 06:30:00');
+  assert.equal(parsed.validRows[1].payload.timestamp, '2026-12-02 00:00:00');
+  assert.equal(parsed.errors.length, 1);
+  assert.equal(parsed.errors[0].row, 4);
 });

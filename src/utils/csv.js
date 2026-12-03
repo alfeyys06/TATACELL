@@ -2,9 +2,11 @@ import { SHEET_HEADERS } from "./schema.js";
 import { computeTransactionAccounting } from "./transactionMath.js";
 import {
   backupFileTimestamp,
-  generateClientId,
-  nowIsoLocal,
-} from "./format.js";
+  buildLocalTimestamp,
+  getNowTimestamp,
+  toDateKey,
+} from "./dateUtils.js";
+import { generateClientId } from "./format.js";
 
 function escapeCsvCell(value) {
   const str = value === null || value === undefined ? "" : String(value);
@@ -47,14 +49,14 @@ export function downloadCsvTemplate(sheetName) {
   const sampleBySheet = {
     TRANSAKSI: [
       "",
-      nowIsoLocal(),
+      getNowTimestamp(),
       "Pulsa",
       "Orderkuota",
       "Budi",
       "081234567890",
       "50000",
       "KELUAR_SALDO",
-      "52000",
+      "50000",
       "-50000",
       "2000",
       "0",
@@ -66,7 +68,7 @@ export function downloadCsvTemplate(sheetName) {
     ],
     MUTASI_KAS: [
       "",
-      nowIsoLocal(),
+      getNowTimestamp(),
       "CASH",
       "MODAL_AWAL",
       "1000000",
@@ -100,7 +102,7 @@ export function exportFullBackupJson(snapshot) {
   const payload = {
     app: "Tata Cell POS",
     schemaVersion: "7-sheet-final",
-    exportedAt: nowIsoLocal(),
+    exportedAt: getNowTimestamp(),
     data: snapshot,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -215,6 +217,21 @@ export function parseAndValidateImport({ targetSheet, fileName, fileText }) {
       rec[normalizeHeader(k)] = v;
     }
 
+    // WHY: ISO "...Z" / date-only imports are normalized to local "YYYY-MM-DD HH:mm:ss" so the date never shifts.
+    const rawTs = String(rec.TIMESTAMP || "").trim();
+    const timestamp = !rawTs
+      ? getNowTimestamp()
+      : toDateKey(rawTs)
+        ? buildLocalTimestamp(rawTs, rawTs)
+        : "";
+    if (targetSheet !== "DATA_NOMOR" && !timestamp) {
+      errors.push({
+        row: rowNumber,
+        reason: "TIMESTAMP tidak valid (gunakan YYYY-MM-DD HH:mm:ss)",
+      });
+      return;
+    }
+
     if (targetSheet === "TRANSAKSI") {
       const layanan = String(rec.NAMA_LAYANAN || "").trim();
       const sumber = String(rec.NAMA_SUMBER || "").trim();
@@ -272,7 +289,7 @@ export function parseAndValidateImport({ targetSheet, fileName, fileText }) {
         payload: {
           id_transaksi:
             String(rec.ID_TRANSAKSI || "").trim() || generateClientId("TRX"),
-          timestamp: String(rec.TIMESTAMP || "").trim() || nowIsoLocal(),
+          timestamp,
           nama_layanan: layanan,
           nama_sumber: sumber,
           nama_pelanggan: pelanggan || "Umum",
@@ -331,7 +348,7 @@ export function parseAndValidateImport({ targetSheet, fileName, fileText }) {
         payload: {
           id_mutasi:
             String(rec.ID_MUTASI || "").trim() || generateClientId("MTS"),
-          timestamp: String(rec.TIMESTAMP || "").trim() || nowIsoLocal(),
+          timestamp,
           jenis_aset: jenisAset,
           kategori_mutasi: kategori,
           nominal_mutasi: nominal,

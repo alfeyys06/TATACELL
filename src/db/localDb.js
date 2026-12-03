@@ -1,6 +1,7 @@
 import Dexie from "dexie";
 import { createEmptySnapshot } from "../utils/schema.js";
 import { recomputeRingkasanFromLists } from "../utils/transactionMath.js";
+import { getNowTimestamp, toDateKey } from "../utils/dateUtils.js";
 
 export const localDb = new Dexie("TataCellLocalDB");
 
@@ -20,7 +21,7 @@ export async function saveCachedSnapshot(snapshot) {
   await localDb.cache.put({
     key: SNAPSHOT_KEY,
     data: snapshot,
-    updatedAt: new Date().toISOString(),
+    updatedAt: getNowTimestamp(),
   });
 }
 
@@ -36,7 +37,7 @@ export async function enqueueSyncItem(action, payload) {
   const id = await localDb.syncQueue.add({
     action,
     payload,
-    createdAt: new Date().toISOString(),
+    createdAt: getNowTimestamp(),
     status: "pending",
     lastError: "",
   });
@@ -193,7 +194,7 @@ export function applyOptimisticMutation(snapshot, action, payload) {
         NAMA_PELANGGAN: payload.nama_pelanggan,
         NOMOR_TELEPON: payload.nomor_tujuan || "",
         ID_TRANSAKSI: payload.id_transaksi,
-        TANGGAL_BON: String(payload.timestamp || "").slice(0, 10),
+        TANGGAL_BON: toDateKey(payload.timestamp),
         JATUH_TEMPO: payload.jatuh_tempo || "",
         NOMINAL_TAGIHAN: tagihan,
         TOTAL_DIBAYAR: 0,
@@ -409,8 +410,7 @@ export function applyOptimisticMutation(snapshot, action, payload) {
             ...b,
             NAMA_PELANGGAN: payload.nama_pelanggan || b.NAMA_PELANGGAN,
             NOMOR_TELEPON: payload.nomor_tujuan ?? b.NOMOR_TELEPON,
-            TANGGAL_BON:
-              String(payload.timestamp || "").slice(0, 10) || b.TANGGAL_BON,
+            TANGGAL_BON: toDateKey(payload.timestamp) || b.TANGGAL_BON,
             JATUH_TEMPO: payload.jatuh_tempo ?? b.JATUH_TEMPO,
             NOMINAL_TAGIHAN: tagihan,
             SISA_TAGIHAN: sisa,
@@ -425,7 +425,7 @@ export function applyOptimisticMutation(snapshot, action, payload) {
           NAMA_PELANGGAN: payload.nama_pelanggan || "Pelanggan",
           NOMOR_TELEPON: payload.nomor_tujuan || "",
           ID_TRANSAKSI: payload.id_transaksi,
-          TANGGAL_BON: String(payload.timestamp || "").slice(0, 10),
+          TANGGAL_BON: toDateKey(payload.timestamp),
           JATUH_TEMPO: payload.jatuh_tempo || "",
           NOMINAL_TAGIHAN: tagihan,
           TOTAL_DIBAYAR: 0,

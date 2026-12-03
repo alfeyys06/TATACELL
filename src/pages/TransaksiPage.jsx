@@ -10,12 +10,12 @@ import {
 import { GlassCard } from "../components/GlassCard.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatRupiah, generateClientId } from "../utils/format.js";
 import {
-  formatRupiah,
-  generateClientId,
-  nowTimeInput,
-  todayDateInput,
-} from "../utils/format.js";
+  buildLocalTimestamp,
+  getNowTime,
+  getTodayDateKey,
+} from "../utils/dateUtils.js";
 import {
   computeTransactionAccounting,
   inferDefaultFlow,
@@ -63,8 +63,8 @@ export function TransaksiPage() {
   const { snapshot, layananList, mutate } = useApp();
 
   // Tanggal & Jam
-  const [tanggalTrx, setTanggalTrx] = useState(todayDateInput);
-  const [jamTrx, setJamTrx] = useState(nowTimeInput);
+  const [tanggalTrx, setTanggalTrx] = useState(getTodayDateKey);
+  const [jamTrx, setJamTrx] = useState(getNowTime);
   const [showTimeInput, setShowTimeInput] = useState(false);
 
   // Langkah 1 & 2: Layanan & Alur Transaksi
@@ -114,7 +114,7 @@ export function TransaksiPage() {
       (n) => String(n.NOMOR_TUJUAN || "").trim() === trimmedNomor,
     );
 
-  const isBackdated = tanggalTrx !== todayDateInput();
+  const isBackdated = tanggalTrx !== getTodayDateKey();
   const numNominal = toSafeNumber(nominalProduk);
 
   const accounting = useMemo(
@@ -209,13 +209,10 @@ export function TransaksiPage() {
 
     setSubmitting(true);
     try {
-      const normalizedTime =
-        jamTrx.length === 5 ? `${jamTrx}:00` : jamTrx || nowTimeInput();
-
       // WHY: Keep nama_sumber in payload as '' to preserve the 7-sheet Apps Script API contract.
       const payload = {
         id_transaksi: generateClientId("TRX"),
-        timestamp: `${tanggalTrx} ${normalizedTime}`,
+        timestamp: buildLocalTimestamp(tanggalTrx, jamTrx || null),
         nama_layanan: namaLayanan,
         nama_sumber: "",
         nama_pelanggan: namaPelanggan.trim() || "Umum",
@@ -269,7 +266,7 @@ export function TransaksiPage() {
       setNominalTagihan("");
       setJatuhTempo("");
       setStatusBayar("LUNAS");
-      setJamTrx(nowTimeInput());
+      setJamTrx(getNowTime());
       setErrors({});
     } catch {
       // Error toast handled by AppContext
@@ -356,8 +353,8 @@ export function TransaksiPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setTanggalTrx(todayDateInput());
-                    setJamTrx(nowTimeInput());
+                    setTanggalTrx(getTodayDateKey());
+                    setJamTrx(getNowTime());
                   }}
                   className="font-bold text-violet-700 hover:text-violet-900 cursor-pointer shrink-0"
                 >

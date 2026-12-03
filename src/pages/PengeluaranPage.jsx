@@ -13,16 +13,14 @@ import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatRupiah, generateClientId } from "../utils/format.js";
 import {
-  extractTimeInput,
-  formatDateHeader,
-  formatRupiah,
-  formatTimeShort,
-  generateClientId,
-  nowTimeInput,
-  todayDateInput,
-  toLocalDateKey,
-} from "../utils/format.js";
+  buildLocalTimestamp,
+  extractTimeHHMM,
+  formatDateHeaderID,
+  getTodayDateKey,
+  toDateKey,
+} from "../utils/dateUtils.js";
 
 const EXPENSE_CATEGORIES = [
   { value: "PENGELUARAN_STARTUP", label: "Pengeluaran StartUp" },
@@ -61,7 +59,7 @@ function categoryLabel(code) {
 function MutasiEditForm({ mutasi, onClose }) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
-    () => toLocalDateKey(mutasi.TIMESTAMP) || todayDateInput(),
+    () => toDateKey(mutasi.TIMESTAMP) || getTodayDateKey(),
   );
   const [kategori, setKategori] = useState(
     () => mutasi.KATEGORI_MUTASI || "BIAYA_OPERASIONAL",
@@ -94,7 +92,7 @@ function MutasiEditForm({ mutasi, onClose }) {
     setError("");
     try {
       const signedNominal = isExpenseCat ? -Math.abs(num) : Math.abs(num);
-      const timestamp = `${tanggal} ${extractTimeInput(mutasi.TIMESTAMP)}`;
+      const timestamp = buildLocalTimestamp(tanggal, mutasi.TIMESTAMP);
       await mutate(
         "update_mutasi",
         {
@@ -283,7 +281,7 @@ export function PengeluaranPage({ initialMode = "" }) {
   const [mode, setMode] = useState(() =>
     initialMode === "INCOME" ? "INCOME" : "EXPENSE",
   );
-  const [tanggal, setTanggal] = useState(todayDateInput);
+  const [tanggal, setTanggal] = useState(getTodayDateKey);
   const [kategori, setKategori] = useState(() =>
     initialMode === "INCOME" ? "MODAL_AWAL" : "PENGELUARAN_STARTUP",
   );
@@ -298,7 +296,7 @@ export function PengeluaranPage({ initialMode = "" }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const isBackdated = tanggal !== todayDateInput();
+  const isBackdated = tanggal !== getTodayDateKey();
   const activeCategories =
     mode === "EXPENSE" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
 
@@ -342,7 +340,7 @@ export function PengeluaranPage({ initialMode = "" }) {
   const groupedByDate = useMemo(() => {
     const groups = new Map();
     for (const m of filteredMutasi) {
-      const dateKey = toLocalDateKey(m.TIMESTAMP) || "LAINNYA";
+      const dateKey = toDateKey(m.TIMESTAMP) || "LAINNYA";
       if (!groups.has(dateKey)) {
         groups.set(dateKey, { dateKey, items: [] });
       }
@@ -377,7 +375,7 @@ export function PengeluaranPage({ initialMode = "" }) {
     setSubmitting(true);
     try {
       const signedNominal = mode === "EXPENSE" ? -Math.abs(num) : Math.abs(num);
-      const timestamp = `${tanggal} ${nowTimeInput()}`;
+      const timestamp = buildLocalTimestamp(tanggal);
       await mutate(
         "add_mutasi",
         {
@@ -582,7 +580,7 @@ export function PengeluaranPage({ initialMode = "" }) {
               </span>
               <button
                 type="button"
-                onClick={() => setTanggal(todayDateInput())}
+                onClick={() => setTanggal(getTodayDateKey())}
                 className="font-bold text-violet-700 hover:text-violet-900 cursor-pointer shrink-0"
               >
                 Reset
@@ -726,7 +724,7 @@ export function PengeluaranPage({ initialMode = "" }) {
             >
               <div className="px-3 py-1.5 bg-violet-50/75 border-b border-violet-100/80 flex items-center justify-between text-[11px] sm:text-xs">
                 <span className="font-bold text-slate-800">
-                  {formatDateHeader(group.dateKey)}
+                  {formatDateHeaderID(group.dateKey)}
                 </span>
                 <span className="font-mono tabular-nums text-slate-500">
                   {group.items.length} catatan
@@ -762,9 +760,9 @@ export function PengeluaranPage({ initialMode = "" }) {
                         <p className="text-xs sm:text-sm font-medium text-slate-800 mt-0.5 truncate">
                           {m.KETERANGAN || "-"}
                         </p>
-                        {formatTimeShort(m.TIMESTAMP) && (
+                        {extractTimeHHMM(m.TIMESTAMP) && (
                           <p className="text-[10px] text-slate-400 font-mono tabular-nums">
-                            {formatTimeShort(m.TIMESTAMP)}
+                            {extractTimeHHMM(m.TIMESTAMP)}
                           </p>
                         )}
                       </div>

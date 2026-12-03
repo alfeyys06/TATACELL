@@ -16,17 +16,20 @@ import { PayBonEditModal } from "../components/PayBonEditModal.jsx";
 import { useApp } from "../context/appContextObj.js";
 import {
   computeDailyClosingBalances,
-  extractTimeInput,
-  formatDateHeader,
-  formatDateTime,
   formatRupiah,
-  formatTimeShort,
-  getDateRangeBounds,
-  isDateKeyInRange,
-  todayDateInput,
-  toDateKey,
   toSafeNumber,
 } from "../utils/format.js";
+import {
+  buildLocalTimestamp,
+  extractTime,
+  extractTimeHHMM,
+  formatDateHeaderID,
+  formatDateTime,
+  getDateRangeBounds,
+  getTodayDateKey,
+  isDateKeyInRange,
+  toDateKey,
+} from "../utils/dateUtils.js";
 import {
   computeTransactionAccounting,
   getTransactionDelta,
@@ -35,9 +38,9 @@ import {
 function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
-    () => toDateKey(trx.TIMESTAMP) || todayDateInput(),
+    () => toDateKey(trx.TIMESTAMP) || getTodayDateKey(),
   );
-  const [jam, setJam] = useState(() => extractTimeInput(trx.TIMESTAMP));
+  const [jam, setJam] = useState(() => extractTime(trx.TIMESTAMP));
   const [namaLayanan, setNamaLayanan] = useState(() => trx.NAMA_LAYANAN || "");
   const [nominalProduk, setNominalProduk] = useState(() =>
     String(Number(trx.NOMINAL_PRODUK) || 0),
@@ -139,14 +142,11 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
     setSubmitting(true);
     setError("");
     try {
-      const normalizedJam = /^\d{2}:\d{2}$/.test(jam)
-        ? `${jam}:00`
-        : jam || "00:00:00";
       await mutate(
         "update_transaksi",
         {
           id_transaksi: trx.ID_TRANSAKSI,
-          timestamp: `${tanggal} ${normalizedJam}`,
+          timestamp: buildLocalTimestamp(tanggal, jam || "00:00:00"),
           nama_layanan: namaLayanan,
           nama_sumber: trx.NAMA_SUMBER || "Orderkuota",
           nama_pelanggan: namaPelanggan.trim() || "Umum",
@@ -941,7 +941,7 @@ export function KeuanganPage() {
             <div className="px-3 py-2 bg-violet-50/75 border-b border-violet-100/80 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="font-bold text-slate-800 truncate">
-                  {formatDateHeader(group.dateKey)}
+                  {formatDateHeaderID(group.dateKey)}
                 </span>
                 <span className="px-1.5 py-0.5 rounded-full bg-white/85 border border-violet-200/70 font-mono tabular-nums text-[10px] font-semibold text-slate-600 shrink-0">
                   {group.items.length} trx
@@ -974,7 +974,7 @@ export function KeuanganPage() {
                     if (entry.kind === "PAY_BON") {
                       const isSaldo = entry.METODE_BAYAR === "SALDO";
                       const subParts = [
-                        formatTimeShort(entry.TIMESTAMP),
+                        extractTimeHHMM(entry.TIMESTAMP),
                         entry.ID_BON || "",
                         entry.CATATAN || "",
                       ].filter(Boolean);
@@ -1056,7 +1056,7 @@ export function KeuanganPage() {
                     const feeSaldoVal = Number(t.FEE_SALDO) || 0;
                     const isCopied = copiedReceiptId === t.ID_TRANSAKSI;
                     const subParts = [
-                      formatTimeShort(t.TIMESTAMP),
+                      extractTimeHHMM(t.TIMESTAMP),
                       t.NAMA_PELANGGAN && t.NAMA_PELANGGAN !== "Umum"
                         ? t.NAMA_PELANGGAN
                         : "",

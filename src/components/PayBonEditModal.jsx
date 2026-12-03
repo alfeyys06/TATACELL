@@ -1,20 +1,21 @@
 import { useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 import { useApp } from "../context/appContextObj.js";
+import { formatRupiah } from "../utils/format.js";
 import {
-  extractTimeInput,
-  formatRupiah,
-  todayDateInput,
-  toLocalDateKey,
-} from "../utils/format.js";
+  buildLocalTimestamp,
+  extractTime,
+  getTodayDateKey,
+  toDateKey,
+} from "../utils/dateUtils.js";
 import { Modal } from "./Modal.jsx";
 
 function PayBonEditForm({ payment, customerName, onClose }) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
-    () => toLocalDateKey(payment.TIMESTAMP) || todayDateInput(),
+    () => toDateKey(payment.TIMESTAMP) || getTodayDateKey(),
   );
-  const [jam, setJam] = useState(() => extractTimeInput(payment.TIMESTAMP));
+  const [jam, setJam] = useState(() => extractTime(payment.TIMESTAMP));
   const [nominalBayar, setNominalBayar] = useState(() =>
     String(Number(payment.NOMINAL_BAYAR ?? payment.NOMINAL_MUTASI) || ""),
   );
@@ -76,10 +77,7 @@ function PayBonEditForm({ payment, customerName, onClose }) {
 
     setSubmitting(true);
     try {
-      const normalizedJam = /^\d{2}:\d{2}$/.test(jam)
-        ? `${jam}:00`
-        : jam || "00:00:00";
-      const timestamp = `${tanggal} ${normalizedJam}`;
+      const timestamp = buildLocalTimestamp(tanggal, jam || "00:00:00");
 
       if (payment.isOrphanMutasi) {
         await mutate(

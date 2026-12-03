@@ -22,16 +22,18 @@ import { useApp } from "../context/appContextObj.js";
 import { isBonMutasiKas, isBonTransaksi } from "../db/localDb.js";
 import {
   buildWhatsappUrl,
-  formatDateOnly,
-  formatDateTime,
   formatRupiah,
   generateClientId,
-  getDueDateStatus,
-  nowTimeInput,
-  todayDateInput,
-  toLocalDateKey,
   toSafeNumber,
 } from "../utils/format.js";
+import {
+  formatDateOnly,
+  formatDateTime,
+  getDueDateStatus,
+  getNowTimestamp,
+  getTodayDateKey,
+  toDateKey,
+} from "../utils/dateUtils.js";
 import { getTransactionDelta } from "../utils/transactionMath.js";
 
 function BonPaymentHistory({
@@ -125,10 +127,10 @@ function BonEditForm({ bon, onClose }) {
     String(Number(bon.NOMINAL_TAGIHAN) || 0),
   );
   const [tanggalBon, setTanggalBon] = useState(
-    () => toLocalDateKey(bon.TANGGAL_BON) || todayDateInput(),
+    () => toDateKey(bon.TANGGAL_BON) || getTodayDateKey(),
   );
   const [jatuhTempo, setJatuhTempo] = useState(
-    () => toLocalDateKey(bon.JATUH_TEMPO) || "",
+    () => toDateKey(bon.JATUH_TEMPO) || "",
   );
   const [catatan, setCatatan] = useState(() => bon.CATATAN || "");
   const [error, setError] = useState("");
@@ -391,7 +393,7 @@ export function BonPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [bonNama, setBonNama] = useState("");
   const [bonTelp, setBonTelp] = useState("");
-  const [bonTanggal, setBonTanggal] = useState(todayDateInput);
+  const [bonTanggal, setBonTanggal] = useState(getTodayDateKey);
   const [bonJatuhTempo, setBonJatuhTempo] = useState("");
   const [bonTagihan, setBonTagihan] = useState("");
   const [bonDp, setBonDp] = useState("0");
@@ -608,7 +610,7 @@ export function BonPage() {
   const openAddModal = () => {
     setBonNama("");
     setBonTelp("");
-    setBonTanggal(todayDateInput());
+    setBonTanggal(getTodayDateKey());
     setBonJatuhTempo("");
     setBonTagihan("");
     setBonDp("0");
@@ -644,7 +646,7 @@ export function BonPage() {
         {
           id_pembayaran: generateClientId("PAY"),
           id_bon: selectedBon.ID_BON,
-          timestamp: `${todayDateInput()} ${nowTimeInput()}`,
+          timestamp: getNowTimestamp(),
           nominal_bayar: bayar,
           metode_bayar: metodeBayar,
           catatan: catatan.trim(),

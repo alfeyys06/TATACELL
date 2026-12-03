@@ -12,14 +12,13 @@ import {
 } from "lucide-react";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatRupiah, toSafeNumber } from "../utils/format.js";
 import {
+  extractTimeHHMM,
   formatDateOnly,
-  formatRupiah,
-  formatTimeShort,
-  todayDateInput,
-  toLocalDateKey,
-  toSafeNumber,
-} from "../utils/format.js";
+  getTodayDateKey,
+  toDateKey,
+} from "../utils/dateUtils.js";
 import { getTransactionDelta } from "../utils/transactionMath.js";
 
 export function DashboardPage({ onNavigate }) {
@@ -60,11 +59,11 @@ export function DashboardPage({ onNavigate }) {
   }, [snapshot.mutasi_kas]);
 
   const todayStats = useMemo(() => {
-    const todayKey = todayDateInput();
+    const todayKey = getTodayDateKey();
     let count = 0;
     let fee = 0;
     for (const t of activeTrx) {
-      if (toLocalDateKey(t.TIMESTAMP) === todayKey) {
+      if (toDateKey(t.TIMESTAMP) === todayKey) {
         count++;
         fee += getTransactionDelta(t).totalFee;
       }
@@ -287,8 +286,8 @@ export function DashboardPage({ onNavigate }) {
         ) : (
           <ul className="divide-y divide-violet-100/70">
             {latest5.map((t) => {
-              const dateKey = toLocalDateKey(t.TIMESTAMP);
-              const timeStr = formatTimeShort(t.TIMESTAMP);
+              const dateKey = toDateKey(t.TIMESTAMP);
+              const timeStr = extractTimeHHMM(t.TIMESTAMP);
               const whenLabel =
                 dateKey === todayStats.todayKey
                   ? timeStr || "Hari ini"
