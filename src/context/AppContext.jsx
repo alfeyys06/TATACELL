@@ -3,6 +3,7 @@ import {
   applyOptimisticMutation,
   clearLocalCache,
   clearSyncQueue,
+  dedupeSnapshot,
   deleteSyncItem,
   enqueueSyncItem,
   extractPendingEntityIds,
@@ -30,7 +31,7 @@ import { AppContext } from "./appContextObj.js";
 function normalizeBootstrapData(raw) {
   const base = createEmptySnapshot();
   const payload = raw?.data || raw || {};
-  return {
+  return dedupeSnapshot({
     master:
       Array.isArray(payload.master) && payload.master.length > 0
         ? payload.master
@@ -45,7 +46,7 @@ function normalizeBootstrapData(raw) {
     ringkasan: payload.ringkasan
       ? { ...base.ringkasan, ...payload.ringkasan }
       : base.ringkasan,
-  };
+  });
 }
 
 export function AppProvider({ children, authUser = null, onLogout = null }) {

@@ -1,6 +1,9 @@
 import Dexie from "dexie";
 import { createEmptySnapshot } from "../utils/schema.js";
-import { recomputeRingkasanFromLists } from "../utils/transactionMath.js";
+import {
+  buildDeterministicBonId,
+  recomputeRingkasanFromLists,
+} from "../utils/transactionMath.js";
 import { getNowTimestamp, toDateKey } from "../utils/dateUtils.js";
 
 export const localDb = new Dexie("TataCellLocalDB");
@@ -12,15 +15,45 @@ localDb.version(1).stores({
 
 const SNAPSHOT_KEY = "bootstrap";
 
+export function dedupeByKey(rows = [], keyFn) {
+  const seen = new Set();
+  const out = [];
+  for (const row of rows || []) {
+    if (!row) continue;
+    const key = String(keyFn(row) || "").trim();
+    if (!key) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
+export function dedupeSnapshot(snapshot = {}) {
+  return {
+    ...snapshot,
+    master: dedupeByKey(snapshot.master, (m) => `${m.TIPE}::${m.KODE}`),
+    transaksi: dedupeByKey(snapshot.transaksi, (t) => t.ID_TRANSAKSI),
+    mutasi_kas: dedupeByKey(snapshot.mutasi_kas, (m) => m.ID_MUTASI),
+    bon: dedupeByKey(snapshot.bon, (b) => b.ID_BON),
+    pembayaran_bon: dedupeByKey(
+      snapshot.pembayaran_bon,
+      (p) => p.ID_PEMBAYARAN,
+    ),
+    data_nomor: dedupeByKey(snapshot.data_nomor, (n) => n.ID_NOMOR),
+  };
+}
+
 export async function getCachedSnapshot() {
   const row = await localDb.cache.get(SNAPSHOT_KEY);
   return row?.data || createEmptySnapshot();
 }
 
 export async function saveCachedSnapshot(snapshot) {
+  const clean = dedupeSnapshot(snapshot);
   await localDb.cache.put({
     key: SNAPSHOT_KEY,
-    data: snapshot,
+    data: clean,
     updatedAt: getNowTimestamp(),
   });
 }
@@ -33,7 +66,67 @@ export async function getSyncQueueItems() {
   return localDb.syncQueue.orderBy("id").toArray();
 }
 
+export function getSyncTargetKey(action, payload = {}) {
+  const act = String(action || "").trim();
+  const p = payload || {};
+  const entityId =
+    p.id_transaksi ||
+    p.id_mutasi ||
+    p.id_bon ||
+    p.id_pembayaran ||
+    p.id_nomor ||
+    (p.sheet && p.id ? `${p.sheet}:${p.id}` : p.id) ||
+    "";
+  const cleanId = String(entityId).trim();
+  return cleanId ? `${act}::${cleanId}` : "";
+}
+
+const IDEMPOTENT_SKIP_ACTIONS = new Set([
+  "add_transaksi",
+  "add_mutasi",
+  "add_bon",
+  "pay_bon",
+  "soft_delete",
+]);
+const MERGE_UPDATE_ACTIONS = new Set([
+  "update_transaksi",
+  "update_mutasi",
+  "update_bon",
+  "update_pay_bon",
+  "save_nomor",
+]);
+
+export function resolveSyncQueueUpsert(existingItems = [], action, payload) {
+  const targetKey = getSyncTargetKey(action, payload);
+  if (!targetKey) return { mode: "insert" };
+
+  const match = existingItems.find(
+    (item) => getSyncTargetKey(item.action, item.payload) === targetKey,
+  );
+  if (!match) return { mode: "insert" };
+  if (IDEMPOTENT_SKIP_ACTIONS.has(action)) {
+    return { mode: "skip", existingId: match.id };
+  }
+  if (MERGE_UPDATE_ACTIONS.has(action)) {
+    return { mode: "update", existingId: match.id };
+  }
+  return { mode: "insert" };
+}
+
 export async function enqueueSyncItem(action, payload) {
+  const existing = await getSyncQueueItems();
+  const decision = resolveSyncQueueUpsert(existing, action, payload);
+  if (decision.mode === "skip") {
+    return decision.existingId;
+  }
+  if (decision.mode === "update") {
+    await localDb.syncQueue.update(decision.existingId, {
+      payload,
+      status: "pending",
+      lastError: "",
+    });
+    return decision.existingId;
+  }
   const id = await localDb.syncQueue.add({
     action,
     payload,
@@ -179,7 +272,8 @@ export function applyOptimisticMutation(snapshot, action, payload) {
     const totalFee = feeCash + feeSaldo;
     const isBon = payload.status_bayar === "BON";
     const bonId = isBon
-      ? `BON-${payload.id_transaksi.replace("TRX-", "")}`
+      ? String(payload.id_bon || "").trim() ||
+        buildDeterministicBonId(payload.id_transaksi)
       : "";
 
     const trxRow = {

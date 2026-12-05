@@ -4,7 +4,9 @@ import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import {
+  buildDeterministicBonId,
   computeTransactionAccounting,
+  findPotentialDuplicateTransaction,
   getTransactionDelta,
   recomputeRingkasanFromLists,
 } from '../src/utils/transactionMath.js';
@@ -24,8 +26,10 @@ import { parseTataCellWorkbook } from '../src/utils/xlsxParser.js';
 import { parseAndValidateImport, parseCsvText } from '../src/utils/csv.js';
 import {
   applyOptimisticMutation,
+  dedupeSnapshot,
   extractPendingEntityIds,
   partitionBatchSyncResults,
+  resolveSyncQueueUpsert,
 } from '../src/db/localDb.js';
 import { createEmptySnapshot } from '../src/utils/schema.js';
 import {
@@ -1242,4 +1246,168 @@ test('Pillar 4: offline pay_bon replay is idempotent, extractPendingEntityIds & 
   assert.match(validateBonPaymentAmount(25000, 20000), /melebihi sisa tagihan/i);
   assert.match(validateBonPaymentAmount(0, 20000), /lebih dari 0/i);
   assert.match(validateBonPaymentAmount('abc', 20000), /lebih dari 0/i);
+});
+
+test('Anti-Duplication: findPotentialDuplicateTransaction detects exact same-day match and ignores deleted or distinct rows', () => {
+  const existing = [
+    {
+      ID_TRANSAKSI: 'TRX-1',
+      TIMESTAMP: '2026-12-06 08:15:00',
+      NAMA_LAYANAN: 'Transfer Bank (TF)',
+      NOMINAL_PRODUK: 190000,
+      MUTASI_CASH: 190000,
+      MUTASI_SALDO: -190000,
+      FEE_CASH: 5000,
+      FEE_SALDO: 0,
+      STATUS_BAYAR: 'LUNAS',
+      DIHAPUS: 'TIDAK',
+    },
+    {
+      ID_TRANSAKSI: 'TRX-DEL',
+      TIMESTAMP: '2026-12-06 07:00:00',
+      NAMA_LAYANAN: 'Pulsa',
+      NOMINAL_PRODUK: 50000,
+      MUTASI_CASH: 50000,
+      MUTASI_SALDO: -50000,
+      FEE_CASH: 2000,
+      FEE_SALDO: 0,
+      STATUS_BAYAR: 'LUNAS',
+      DIHAPUS: 'YA',
+    },
+  ];
+
+  const dup = findPotentialDuplicateTransaction(existing, {
+    timestamp: '2026-12-06 09:00:00',
+    nama_layanan: 'transfer bank (tf)',
+    nominal_produk: 190000,
+    mutasi_cash: 190000,
+    mutasi_saldo: -190000,
+    fee_cash: 5000,
+    fee_saldo: 0,
+    status_bayar: 'LUNAS',
+  });
+  assert.equal(dup?.ID_TRANSAKSI, 'TRX-1');
+
+  // Different date -> not duplicate
+  assert.equal(
+    findPotentialDuplicateTransaction(existing, {
+      timestamp: '2026-12-07 09:00:00',
+      nama_layanan: 'Transfer Bank (TF)',
+      nominal_produk: 190000,
+      mutasi_cash: 190000,
+      mutasi_saldo: -190000,
+      fee_cash: 5000,
+      fee_saldo: 0,
+      status_bayar: 'LUNAS',
+    }),
+    null,
+  );
+
+  // Deleted row -> ignored
+  assert.equal(
+    findPotentialDuplicateTransaction(existing, {
+      timestamp: '2026-12-06 09:00:00',
+      nama_layanan: 'Pulsa',
+      nominal_produk: 50000,
+      mutasi_cash: 50000,
+      mutasi_saldo: -50000,
+      fee_cash: 2000,
+      fee_saldo: 0,
+      status_bayar: 'LUNAS',
+    }),
+    null,
+  );
+
+  // Different fee -> not duplicate
+  assert.equal(
+    findPotentialDuplicateTransaction(existing, {
+      timestamp: '2026-12-06 09:00:00',
+      nama_layanan: 'Transfer Bank (TF)',
+      nominal_produk: 190000,
+      mutasi_cash: 190000,
+      mutasi_saldo: -190000,
+      fee_cash: 3000,
+      fee_saldo: 0,
+      status_bayar: 'LUNAS',
+    }),
+    null,
+  );
+});
+
+test('Anti-Duplication: deterministic id_bon, dedupeSnapshot PK cleanup & syncQueue target dedup', () => {
+  const trxId = 'TRX-1796500000000-ABCD';
+  const expectedBonId = buildDeterministicBonId(trxId);
+  assert.equal(expectedBonId, 'BON-1796500000000-ABCD');
+
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_transaksi', {
+    id_transaksi: trxId,
+    id_bon: expectedBonId,
+    timestamp: '2026-12-06 06:25:00',
+    nama_layanan: 'Pulsa',
+    nama_sumber: '',
+    nama_pelanggan: 'Siti',
+    nominal_produk: 25000,
+    arah_mutasi: 'KELUAR_SALDO',
+    mutasi_cash: 0,
+    mutasi_saldo: -25000,
+    fee_cash: 0,
+    fee_saldo: 0,
+    status_bayar: 'BON',
+    nominal_tagihan: 27000,
+  });
+  assert.equal(snap.transaksi[0].ID_BON, expectedBonId);
+  assert.equal(snap.bon[0].ID_BON, expectedBonId);
+
+  // Snapshot deduplication across all 6 arrays
+  const deduped = dedupeSnapshot({
+    master: [
+      { TIPE: 'LAYANAN', KODE: 'LYN-001', NAMA_NILAI: 'Pulsa' },
+      { TIPE: 'LAYANAN', KODE: 'LYN-001', NAMA_NILAI: 'Pulsa Duplikat' },
+    ],
+    transaksi: [
+      { ID_TRANSAKSI: 'TRX-A', NOMINAL_PRODUK: 10000 },
+      { ID_TRANSAKSI: 'TRX-A', NOMINAL_PRODUK: 10000 },
+    ],
+    mutasi_kas: [
+      { ID_MUTASI: 'MTS-1', NOMINAL_MUTASI: 5000 },
+      { ID_MUTASI: 'MTS-1', NOMINAL_MUTASI: 5000 },
+    ],
+    bon: [
+      { ID_BON: 'BON-1' },
+      { ID_BON: 'BON-1' },
+    ],
+    pembayaran_bon: [
+      { ID_PEMBAYARAN: 'PAY-1' },
+      { ID_PEMBAYARAN: 'PAY-1' },
+    ],
+    data_nomor: [
+      { ID_NOMOR: 'NMR-1' },
+      { ID_NOMOR: 'NMR-1' },
+    ],
+  });
+  assert.equal(deduped.master.length, 1);
+  assert.equal(deduped.transaksi.length, 1);
+  assert.equal(deduped.mutasi_kas.length, 1);
+  assert.equal(deduped.bon.length, 1);
+  assert.equal(deduped.pembayaran_bon.length, 1);
+  assert.equal(deduped.data_nomor.length, 1);
+
+  // syncQueue deduplication by action + target ID
+  const queue = [
+    { id: 1, action: 'add_transaksi', payload: { id_transaksi: 'TRX-1' } },
+    { id: 2, action: 'update_bon', payload: { id_bon: 'BON-9', nominal_tagihan: 20000 } },
+  ];
+  assert.deepEqual(
+    resolveSyncQueueUpsert(queue, 'add_transaksi', { id_transaksi: 'TRX-1' }),
+    { mode: 'skip', existingId: 1 },
+  );
+  assert.deepEqual(
+    resolveSyncQueueUpsert(queue, 'update_bon', { id_bon: 'BON-9', nominal_tagihan: 25000 }),
+    { mode: 'update', existingId: 2 },
+  );
+  assert.deepEqual(
+    resolveSyncQueueUpsert(queue, 'add_transaksi', { id_transaksi: 'TRX-2' }),
+    { mode: 'insert' },
+  );
 });

@@ -385,7 +385,7 @@ DECLARE
   v_fee_cash     NUMERIC := CASE WHEN v_is_bon THEN 0 ELSE GREATEST(0, COALESCE((p_data->>'fee_cash')::NUMERIC, 0)) END;
   v_fee_saldo    NUMERIC := CASE WHEN v_is_bon THEN 0 ELSE GREATEST(0, COALESCE((p_data->>'fee_saldo')::NUMERIC, 0)) END;
   v_total_fee    NUMERIC := v_fee_cash + v_fee_saldo;
-  v_id_bon       TEXT := CASE WHEN v_is_bon THEN 'BON-' || replace(v_id_trx, 'TRX-', '') ELSE '' END;
+  v_id_bon       TEXT := CASE WHEN v_is_bon THEN COALESCE(NULLIF(TRIM(p_data->>'id_bon'), ''), 'BON-' || replace(v_id_trx, 'TRX-', '')) ELSE '' END;
   v_tagihan      NUMERIC;
   v_catatan      TEXT := COALESCE(TRIM(p_data->>'catatan'), '');
   v_exists       BOOLEAN;
@@ -941,7 +941,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.rpc_create_monthly_backup(p_tipe TEXT DEFAULT 'AUTO_MONTHLY')
 RETURNS JSONB
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
@@ -949,13 +949,22 @@ DECLARE
   v_periode  TEXT := to_char(v_now_wib, 'YYYY-MM');
   v_tipe     TEXT := CASE WHEN UPPER(COALESCE(p_tipe, '')) = 'MANUAL' THEN 'MANUAL' ELSE 'AUTO_MONTHLY' END;
   v_id       TEXT := 'BKP-' || to_char(v_now_wib, 'YYYYMMDDHH24MISSMS');
-  v_snap     JSONB := public.rpc_bootstrap(0);
-  v_ringk    JSONB := v_snap->'ringkasan';
-  v_cnt_trx  INTEGER := jsonb_array_length(COALESCE(v_snap->'transaksi', '[]'::jsonb));
-  v_cnt_mut  INTEGER := jsonb_array_length(COALESCE(v_snap->'mutasi_kas', '[]'::jsonb));
-  v_cnt_bon  INTEGER := jsonb_array_length(COALESCE(v_snap->'bon', '[]'::jsonb));
+  v_snap     JSONB;
+  v_ringk    JSONB;
+  v_cnt_trx  INTEGER;
+  v_cnt_mut  INTEGER;
+  v_cnt_bon  INTEGER;
   v_created  TIMESTAMPTZ;
 BEGIN
+  IF current_setting('role', true) = 'anon' THEN
+    RAISE EXCEPTION 'Akses ditolak.' USING ERRCODE = '42501';
+  END IF;
+
+  v_snap    := public.rpc_bootstrap(0);
+  v_ringk   := v_snap->'ringkasan';
+  v_cnt_trx := jsonb_array_length(COALESCE(v_snap->'transaksi', '[]'::jsonb));
+  v_cnt_mut := jsonb_array_length(COALESCE(v_snap->'mutasi_kas', '[]'::jsonb));
+  v_cnt_bon := jsonb_array_length(COALESCE(v_snap->'bon', '[]'::jsonb));
   INSERT INTO public.backup_logs (
     id_backup, periode, tipe_backup, jumlah_transaksi, jumlah_mutasi,
     jumlah_bon, ringkasan, snapshot_data
@@ -1076,28 +1085,28 @@ INSERT INTO public.master (tipe, kode, nama_nilai, kategori, aktif, catatan) VAL
   ('SETTING', 'NAMA_USAHA', 'TATA CELL', 'SETTING', 'YA', ''),
   ('SETTING', 'MATA_UANG', 'IDR', 'SETTING', 'YA', ''),
   ('SETTING', 'ZONA_WAKTU', 'Asia/Jakarta', 'SETTING', 'YA', ''),
-  ('LAYANAN', 'LYN-01', 'Pulsa', 'PRABAYAR', 'YA', ''),
-  ('LAYANAN', 'LYN-02', 'Paket Data', 'PRABAYAR', 'YA', ''),
-  ('LAYANAN', 'LYN-03', 'PLN Token', 'LISTRIK', 'YA', ''),
-  ('LAYANAN', 'LYN-04', 'Listrik Pascabayar', 'TAGIHAN', 'YA', ''),
-  ('LAYANAN', 'LYN-05', 'Topup E-Wallet', 'EWALLET', 'YA', ''),
-  ('LAYANAN', 'LYN-06', 'Transfer Bank (TF)', 'TRANSFER', 'YA', ''),
-  ('LAYANAN', 'LYN-07', 'Tarik Tunai (Tartun)', 'TUNAI', 'YA', ''),
-  ('LAYANAN', 'LYN-08', 'Setor Tunai', 'TUNAI', 'YA', ''),
-  ('LAYANAN', 'LYN-09', 'Tarik PKH', 'TUNAI', 'YA', ''),
-  ('LAYANAN', 'LYN-10', 'PBB', 'TAGIHAN', 'YA', ''),
-  ('LAYANAN', 'LYN-11', 'BPJS', 'TAGIHAN', 'YA', ''),
-  ('LAYANAN', 'LYN-12', 'Topup Games', 'HIBURAN', 'YA', ''),
-  ('LAYANAN', 'LYN-13', 'Paket Tlp', 'PRABAYAR', 'YA', ''),
-  ('LAYANAN', 'LYN-14', 'Cek Saldo / Admin / Parkir / Ganti', 'LAINNYA', 'YA', ''),
-  ('SUMBER',  'SUM-01', 'Orderkuota', 'APLIKASI', 'YA', ''),
-  ('SUMBER',  'SUM-02', 'MyIM3', 'APLIKASI', 'YA', ''),
-  ('SUMBER',  'SUM-03', 'GoPay', 'EWALLET', 'YA', ''),
-  ('SUMBER',  'SUM-04', 'DANA', 'EWALLET', 'YA', ''),
-  ('SUMBER',  'SUM-05', 'SeaBank', 'BANK', 'YA', ''),
-  ('SUMBER',  'SUM-06', 'Krom Bank', 'BANK', 'YA', ''),
-  ('SUMBER',  'SUM-07', 'BRImo', 'BANK', 'YA', ''),
-  ('SUMBER',  'SUM-08', 'Buku Agen', 'AGEN', 'YA', '')
+  ('LAYANAN', 'LYN-001', 'Pulsa', 'PRABAYAR', 'YA', ''),
+  ('LAYANAN', 'LYN-002', 'Paket Data', 'PRABAYAR', 'YA', ''),
+  ('LAYANAN', 'LYN-003', 'PLN Token', 'LISTRIK', 'YA', ''),
+  ('LAYANAN', 'LYN-004', 'Listrik Pascabayar', 'TAGIHAN', 'YA', ''),
+  ('LAYANAN', 'LYN-005', 'Topup E-Wallet', 'EWALLET', 'YA', ''),
+  ('LAYANAN', 'LYN-006', 'Transfer Bank (TF)', 'TRANSFER', 'YA', ''),
+  ('LAYANAN', 'LYN-007', 'Tarik Tunai (Tartun)', 'TUNAI', 'YA', ''),
+  ('LAYANAN', 'LYN-008', 'Setor Tunai', 'TUNAI', 'YA', ''),
+  ('LAYANAN', 'LYN-009', 'Tarik PKH', 'TUNAI', 'YA', ''),
+  ('LAYANAN', 'LYN-010', 'PBB', 'TAGIHAN', 'YA', ''),
+  ('LAYANAN', 'LYN-011', 'BPJS', 'TAGIHAN', 'YA', ''),
+  ('LAYANAN', 'LYN-012', 'Topup Games', 'HIBURAN', 'YA', ''),
+  ('LAYANAN', 'LYN-013', 'Paket Tlp', 'PRABAYAR', 'YA', ''),
+  ('LAYANAN', 'LYN-014', 'Cek Saldo / Admin / Parkir / Ganti', 'LAINNYA', 'YA', ''),
+  ('SUMBER',  'SUM-001', 'Orderkuota', 'APLIKASI', 'YA', ''),
+  ('SUMBER',  'SUM-002', 'MyIM3', 'APLIKASI', 'YA', ''),
+  ('SUMBER',  'SUM-003', 'GoPay', 'EWALLET', 'YA', ''),
+  ('SUMBER',  'SUM-004', 'DANA', 'EWALLET', 'YA', ''),
+  ('SUMBER',  'SUM-005', 'SeaBank', 'BANK', 'YA', ''),
+  ('SUMBER',  'SUM-006', 'Krom Bank', 'BANK', 'YA', ''),
+  ('SUMBER',  'SUM-007', 'BRImo', 'BANK', 'YA', ''),
+  ('SUMBER',  'SUM-008', 'Buku Agen', 'AGEN', 'YA', '')
 ON CONFLICT (tipe, kode) DO NOTHING;
 
 -- 7. OPTIONAL PG_CRON MONTHLY AUTO-BACKUP (1st of month 07:05 WIB = 00:05 UTC)

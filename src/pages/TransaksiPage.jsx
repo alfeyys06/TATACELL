@@ -8,17 +8,21 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { GlassCard } from "../components/GlassCard.jsx";
+import { Modal } from "../components/Modal.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
 import { useApp } from "../context/appContextObj.js";
 import { formatErrorForUser } from "../utils/errorMapper.js";
 import { formatRupiah, generateClientId } from "../utils/format.js";
 import {
   buildLocalTimestamp,
+  extractTimeHHMM,
   getNowTime,
   getTodayDateKey,
 } from "../utils/dateUtils.js";
 import {
+  buildDeterministicBonId,
   computeTransactionAccounting,
+  findPotentialDuplicateTransaction,
   inferDefaultFlow,
   toSafeNumber,
   TRANSACTION_FLOWS,
@@ -100,8 +104,10 @@ export function TransaksiPage() {
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [duplicateWarning, setDuplicateWarning] = useState(null);
 
   const bonNamaInputRef = useRef(null);
+  const draftIdRef = useRef("");
 
   const nomorList = useMemo(
     () => (snapshot.data_nomor || []).filter((n) => n.DIHAPUS !== "YA"),
@@ -212,40 +218,13 @@ export function TransaksiPage() {
     return Object.keys(nextErr).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (submitting || !validate()) return;
-
+  const executeSave = async (payload) => {
     setSubmitting(true);
     try {
-      const payload = {
-        id_transaksi: generateClientId("TRX"),
-        timestamp: buildLocalTimestamp(tanggalTrx, jamTrx || null),
-        nama_layanan: namaLayanan,
-        nama_sumber: "",
-        nama_pelanggan: namaPelanggan.trim() || "Umum",
-        nomor_tujuan: trimmedNomor,
-        nominal_produk: accounting.nominalProduk,
-        arah_mutasi: accounting.arahMutasi,
-        mutasi_cash: accounting.mutasiCash,
-        mutasi_saldo: accounting.mutasiSaldo,
-        fee_cash: accounting.feeCash,
-        fee_saldo: accounting.feeSaldo,
-        status_bayar: statusBayar,
-        nominal_tagihan:
-          statusBayar === "BON"
-            ? nominalTagihan !== ""
-              ? Number(nominalTagihan)
-              : accounting.suggestedTagihan
-            : 0,
-        jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
-        catatan: catatan.trim(),
-      };
-
       await mutate(
         "add_transaksi",
         payload,
-        `Transaksi ${namaLayanan} berhasil dicatat.`,
+        `Transaksi ${payload.nama_layanan} berhasil dicatat.`,
       );
 
       if (isNewNumber && saveToBukuNomor) {
@@ -254,11 +233,11 @@ export function TransaksiPage() {
             "save_nomor",
             {
               id_nomor: generateClientId("NMR"),
-              nama_pemilik: namaPelanggan.trim() || "Pelanggan",
-              jenis_nomor: inferJenisNomor(namaLayanan),
+              nama_pemilik: payload.nama_pelanggan || "Pelanggan",
+              jenis_nomor: inferJenisNomor(payload.nama_layanan),
               penyedia_bank: "",
               nomor_tujuan: trimmedNomor,
-              catatan: `Disimpan otomatis dari transaksi ${namaLayanan}`,
+              catatan: `Disimpan otomatis dari transaksi ${payload.nama_layanan}`,
             },
             "Nomor pelanggan baru disimpan ke Buku Nomor.",
           );
@@ -270,6 +249,9 @@ export function TransaksiPage() {
         }
       }
 
+      // Reset draft ID only after a successful commit so retries remain idempotent.
+      draftIdRef.current = "";
+      setDuplicateWarning(null);
       setNominalProduk("");
       setCustomCash("");
       setCustomSaldo("");
@@ -284,6 +266,7 @@ export function TransaksiPage() {
       setJamTrx(getNowTime());
       setErrors({});
     } catch (err) {
+      setDuplicateWarning(null);
       setErrors((prev) => ({
         ...prev,
         submit: formatErrorForUser(err, "Gagal menyimpan transaksi."),
@@ -291,6 +274,52 @@ export function TransaksiPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting || !validate()) return;
+
+    if (!draftIdRef.current) {
+      draftIdRef.current = generateClientId("TRX");
+    }
+    const idTransaksi = draftIdRef.current;
+
+    const payload = {
+      id_transaksi: idTransaksi,
+      timestamp: buildLocalTimestamp(tanggalTrx, jamTrx || null),
+      nama_layanan: namaLayanan,
+      nama_sumber: "",
+      nama_pelanggan: namaPelanggan.trim() || "Umum",
+      nomor_tujuan: trimmedNomor,
+      nominal_produk: accounting.nominalProduk,
+      arah_mutasi: accounting.arahMutasi,
+      mutasi_cash: accounting.mutasiCash,
+      mutasi_saldo: accounting.mutasiSaldo,
+      fee_cash: accounting.feeCash,
+      fee_saldo: accounting.feeSaldo,
+      status_bayar: statusBayar,
+      id_bon: statusBayar === "BON" ? buildDeterministicBonId(idTransaksi) : "",
+      nominal_tagihan:
+        statusBayar === "BON"
+          ? nominalTagihan !== ""
+            ? Number(nominalTagihan)
+            : accounting.suggestedTagihan
+          : 0,
+      jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
+      catatan: catatan.trim(),
+    };
+
+    const potentialMatch = findPotentialDuplicateTransaction(
+      snapshot.transaksi || [],
+      payload,
+    );
+    if (potentialMatch) {
+      setDuplicateWarning({ match: potentialMatch, payload });
+      return;
+    }
+
+    await executeSave(payload);
   };
 
   return (
@@ -929,6 +958,75 @@ export function TransaksiPage() {
           setNomorTujuan(item.NOMOR_TUJUAN || "");
         }}
       />
+
+      <Modal
+        open={Boolean(duplicateWarning)}
+        onClose={() => !submitting && setDuplicateWarning(null)}
+        preventClose={submitting}
+        maxWidth="max-w-md"
+        ariaLabelledBy="dup-trx-title"
+      >
+        {duplicateWarning && (
+          <div className="p-4 sm:p-5 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="dup-trx-title"
+                  className="text-sm sm:text-base font-bold text-slate-800"
+                >
+                  Potensi Transaksi Duplikat Terdeteksi
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                  Sudah ada transaksi identik pada tanggal yang sama dengan
+                  layanan, nominal, mutasi, dan fee persis sama.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3 space-y-1 text-xs text-slate-700">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-800">
+                  {duplicateWarning.match.NAMA_LAYANAN}
+                </span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white border border-amber-200 font-mono tabular-nums">
+                  {extractTimeHHMM(duplicateWarning.match.TIMESTAMP) || "--:--"}
+                </span>
+              </div>
+              <p className="font-mono tabular-nums font-bold text-violet-700">
+                {formatRupiah(duplicateWarning.match.NOMINAL_PRODUK)} •{" "}
+                {duplicateWarning.match.STATUS_BAYAR}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Pelanggan: {duplicateWarning.match.NAMA_PELANGGAN || "Umum"}
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setDuplicateWarning(null)}
+                className="btn-secondary"
+              >
+                Batal (Jangan Simpan)
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => executeSave(duplicateWarning.payload)}
+                className="btn-primary"
+              >
+                {submitting
+                  ? "Menyimpan..."
+                  : "Tetap Simpan (Transaksi Berbeda)"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

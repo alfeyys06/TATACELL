@@ -1,3 +1,4 @@
+import { toDateKey } from "./dateUtils.js";
 import { EMPTY_RINGKASAN } from "./schema.js";
 
 export function toSafeNumber(value) {
@@ -176,4 +177,72 @@ export function recomputeRingkasanFromLists(snapshot = {}) {
     "TOTAL PIUTANG TERSISA": totalPiutang,
     "JUMLAH TRANSAKSI": transaksi.length,
   };
+}
+
+export function buildDeterministicBonId(idTransaksi) {
+  const clean = String(idTransaksi || "")
+    .trim()
+    .replace(/^TRX-/, "");
+  return clean ? `BON-${clean}` : "";
+}
+
+/**
+ * Detect potential same-day duplicate active transaction matching service + amounts + fees + status.
+ */
+export function findPotentialDuplicateTransaction(
+  transactions = [],
+  candidate = {},
+) {
+  const targetDate = toDateKey(candidate.timestamp || candidate.tanggal);
+  if (!targetDate) return null;
+
+  const targetLayanan = String(
+    candidate.nama_layanan ?? candidate.namaLayanan ?? "",
+  )
+    .trim()
+    .toLowerCase();
+  const targetNominal = toSafeNumber(
+    candidate.nominal_produk ?? candidate.nominalProduk,
+  );
+  const targetCash = toSafeNumber(
+    candidate.mutasi_cash ?? candidate.mutasiCash,
+  );
+  const targetSaldo = toSafeNumber(
+    candidate.mutasi_saldo ?? candidate.mutasiSaldo,
+  );
+  const targetFeeCash = toSafeNumber(candidate.fee_cash ?? candidate.feeCash);
+  const targetFeeSaldo = toSafeNumber(
+    candidate.fee_saldo ?? candidate.feeSaldo,
+  );
+  const targetStatus = String(
+    candidate.status_bayar ?? candidate.statusBayar ?? "LUNAS",
+  )
+    .trim()
+    .toUpperCase();
+
+  for (const t of transactions) {
+    if (!t || t.DIHAPUS === "YA") continue;
+    if (toDateKey(t.TIMESTAMP) !== targetDate) continue;
+    if (
+      String(t.NAMA_LAYANAN || "")
+        .trim()
+        .toLowerCase() !== targetLayanan
+    ) {
+      continue;
+    }
+    if (toSafeNumber(t.NOMINAL_PRODUK) !== targetNominal) continue;
+    if (toSafeNumber(t.MUTASI_CASH) !== targetCash) continue;
+    if (toSafeNumber(t.MUTASI_SALDO) !== targetSaldo) continue;
+    if (toSafeNumber(t.FEE_CASH) !== targetFeeCash) continue;
+    if (toSafeNumber(t.FEE_SALDO) !== targetFeeSaldo) continue;
+    if (
+      String(t.STATUS_BAYAR || "LUNAS")
+        .trim()
+        .toUpperCase() !== targetStatus
+    ) {
+      continue;
+    }
+    return t;
+  }
+  return null;
 }

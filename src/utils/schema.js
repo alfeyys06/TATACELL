@@ -96,7 +96,7 @@ export const DEFAULT_MASTER = [
   // LAYANAN (14)
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-01",
+    KODE: "LYN-001",
     NAMA_NILAI: "Pulsa",
     KATEGORI: "PRABAYAR",
     AKTIF: "YA",
@@ -104,7 +104,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-02",
+    KODE: "LYN-002",
     NAMA_NILAI: "Paket Data",
     KATEGORI: "PRABAYAR",
     AKTIF: "YA",
@@ -112,7 +112,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-03",
+    KODE: "LYN-003",
     NAMA_NILAI: "PLN Token",
     KATEGORI: "LISTRIK",
     AKTIF: "YA",
@@ -120,7 +120,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-04",
+    KODE: "LYN-004",
     NAMA_NILAI: "Listrik Pascabayar",
     KATEGORI: "TAGIHAN",
     AKTIF: "YA",
@@ -128,7 +128,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-05",
+    KODE: "LYN-005",
     NAMA_NILAI: "Topup E-Wallet",
     KATEGORI: "EWALLET",
     AKTIF: "YA",
@@ -136,7 +136,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-06",
+    KODE: "LYN-006",
     NAMA_NILAI: "Transfer Bank (TF)",
     KATEGORI: "TRANSFER",
     AKTIF: "YA",
@@ -144,7 +144,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-07",
+    KODE: "LYN-007",
     NAMA_NILAI: "Tarik Tunai (Tartun)",
     KATEGORI: "TUNAI",
     AKTIF: "YA",
@@ -152,7 +152,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-08",
+    KODE: "LYN-008",
     NAMA_NILAI: "Setor Tunai",
     KATEGORI: "TUNAI",
     AKTIF: "YA",
@@ -160,7 +160,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-09",
+    KODE: "LYN-009",
     NAMA_NILAI: "Tarik PKH",
     KATEGORI: "TUNAI",
     AKTIF: "YA",
@@ -168,7 +168,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-10",
+    KODE: "LYN-010",
     NAMA_NILAI: "PBB",
     KATEGORI: "TAGIHAN",
     AKTIF: "YA",
@@ -176,7 +176,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-11",
+    KODE: "LYN-011",
     NAMA_NILAI: "BPJS",
     KATEGORI: "TAGIHAN",
     AKTIF: "YA",
@@ -184,7 +184,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-12",
+    KODE: "LYN-012",
     NAMA_NILAI: "Topup Games",
     KATEGORI: "HIBURAN",
     AKTIF: "YA",
@@ -192,7 +192,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-13",
+    KODE: "LYN-013",
     NAMA_NILAI: "Paket Tlp",
     KATEGORI: "PRABAYAR",
     AKTIF: "YA",
@@ -200,7 +200,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "LAYANAN",
-    KODE: "LYN-14",
+    KODE: "LYN-014",
     NAMA_NILAI: "Cek Saldo / Admin / Parkir / Ganti",
     KATEGORI: "LAINNYA",
     AKTIF: "YA",
@@ -209,7 +209,7 @@ export const DEFAULT_MASTER = [
   // SUMBER (8)
   {
     TIPE: "SUMBER",
-    KODE: "SUM-01",
+    KODE: "SUM-001",
     NAMA_NILAI: "Orderkuota",
     KATEGORI: "APLIKASI",
     AKTIF: "YA",
@@ -217,7 +217,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-02",
+    KODE: "SUM-002",
     NAMA_NILAI: "MyIM3",
     KATEGORI: "APLIKASI",
     AKTIF: "YA",
@@ -225,7 +225,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-03",
+    KODE: "SUM-003",
     NAMA_NILAI: "GoPay",
     KATEGORI: "EWALLET",
     AKTIF: "YA",
@@ -233,7 +233,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-04",
+    KODE: "SUM-004",
     NAMA_NILAI: "DANA",
     KATEGORI: "EWALLET",
     AKTIF: "YA",
@@ -241,7 +241,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-05",
+    KODE: "SUM-005",
     NAMA_NILAI: "SeaBank",
     KATEGORI: "BANK",
     AKTIF: "YA",
@@ -249,7 +249,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-06",
+    KODE: "SUM-006",
     NAMA_NILAI: "Krom Bank",
     KATEGORI: "BANK",
     AKTIF: "YA",
@@ -257,7 +257,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-07",
+    KODE: "SUM-007",
     NAMA_NILAI: "BRImo",
     KATEGORI: "BANK",
     AKTIF: "YA",
@@ -265,7 +265,7 @@ export const DEFAULT_MASTER = [
   },
   {
     TIPE: "SUMBER",
-    KODE: "SUM-08",
+    KODE: "SUM-008",
     NAMA_NILAI: "Buku Agen",
     KATEGORI: "AGEN",
     AKTIF: "YA",
