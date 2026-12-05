@@ -34,11 +34,13 @@ import {
   getTodayDateKey,
   toDateKey,
 } from "../utils/dateUtils.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { getTransactionDelta } from "../utils/transactionMath.js";
 
 function BonPaymentHistory({
   payments,
   isOpen,
+  pendingIds,
   onToggle,
   onEditPayment,
   onDeletePayment,
@@ -76,6 +78,11 @@ function BonPaymentHistory({
                   <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[9px] font-bold">
                     {p.METODE_BAYAR || "CASH"}
                   </span>
+                  {pendingIds?.has(p.ID_PEMBAYARAN) && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 font-sans">
+                      Menunggu Sync
+                    </span>
+                  )}
                   <span className="text-slate-500 font-sans">
                     {formatDateTime(p.TIMESTAMP)}
                   </span>
@@ -115,7 +122,7 @@ function BonPaymentHistory({
   );
 }
 
-function BonEditForm({ bon, onClose }) {
+function BonEditForm({ bon, onClose, onBusyChange }) {
   const { mutate } = useApp();
   const [namaPelanggan, setNamaPelanggan] = useState(
     () => bon.NAMA_PELANGGAN || "",
@@ -147,6 +154,7 @@ function BonEditForm({ bon, onClose }) {
     }
 
     setSubmitting(true);
+    onBusyChange?.(true);
     setError("");
     try {
       await mutate(
@@ -163,10 +171,11 @@ function BonEditForm({ bon, onClose }) {
         `Data bon ${namaPelanggan.trim()} diperbarui.`,
       );
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -359,7 +368,14 @@ function groupBonsByCustomer(items) {
 }
 
 export function BonPage() {
-  const { snapshot, mutate, bulkSoftDelete, purgeAllBon } = useApp();
+  const {
+    snapshot,
+    isLoading,
+    pendingIds,
+    mutate,
+    bulkSoftDelete,
+    purgeAllBon,
+  } = useApp();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState({});
@@ -368,6 +384,7 @@ export function BonPage() {
 
   // Edit Bon / Payment History & Cancel Payment states
   const [editBonTarget, setEditBonTarget] = useState(null);
+  const [editBonBusy, setEditBonBusy] = useState(false);
   const [editPaymentTarget, setEditPaymentTarget] = useState(null);
   const [deletePaymentTarget, setDeletePaymentTarget] = useState(null);
   const [deletingPayment, setDeletingPayment] = useState(false);
@@ -654,18 +671,22 @@ export function BonPage() {
         `Pembayaran bon ${selectedBon.NAMA_PELANGGAN} berhasil dicatat.`,
       );
       setSelectedBon(null);
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setPayError(formatErrorForUser(err));
     } finally {
       setSubmittingPay(false);
     }
   };
 
-  const numBonTagihan = Number(bonTagihan) || 0;
-  const numBonDp = Number(bonDp) || 0;
-  const previewSisaBon = Math.max(0, numBonTagihan - numBonDp);
+  const numBonTagihan = bonTagihan === "" ? 0 : Number(bonTagihan);
+  const numBonDp = bonDp === "" ? 0 : Number(bonDp);
+  const previewSisaBon = Math.max(
+    0,
+    (Number.isFinite(numBonTagihan) ? numBonTagihan : 0) -
+      (Number.isFinite(numBonDp) ? numBonDp : 0),
+  );
   const previewStatusBon =
-    numBonTagihan <= 0
+    !Number.isFinite(numBonTagihan) || numBonTagihan <= 0
       ? "BELUM_LUNAS"
       : previewSisaBon === 0
         ? "LUNAS"
@@ -684,7 +705,7 @@ export function BonPage() {
     }
     if (!Number.isFinite(numBonDp) || numBonDp < 0) {
       errs.bonDp = "DP tidak boleh negatif.";
-    } else if (numBonDp > numBonTagihan) {
+    } else if (Number.isFinite(numBonTagihan) && numBonDp > numBonTagihan) {
       errs.bonDp = "Nominal DP tidak boleh melebihi Nominal Tagihan.";
     }
     setAddErrors(errs);
@@ -708,8 +729,8 @@ export function BonPage() {
         `Bon atas nama ${bonNama.trim()} berhasil ditambahkan.`,
       );
       setAddOpen(false);
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setAddErrors({ submit: formatErrorForUser(err) });
     } finally {
       setSubmittingAdd(false);
     }
@@ -819,10 +840,29 @@ export function BonPage() {
           </span>
         </div>
 
-        {unpaidGroups.length === 0 ? (
-          <p className="text-center text-xs sm:text-sm text-slate-500 py-6">
-            Tidak ada tagihan aktif saat ini.
-          </p>
+        {isLoading ? (
+          <div className="p-3 space-y-2.5">
+            <div className="skeleton h-12 w-full" />
+            <div className="skeleton h-12 w-full" />
+          </div>
+        ) : unpaidGroups.length === 0 ? (
+          <div className="text-center py-7 px-4 space-y-2">
+            <p className="text-xs sm:text-sm text-slate-500">
+              {searchQuery
+                ? "Tidak ada tagihan bon yang cocok dengan pencarian."
+                : "Belum ada tagihan bon aktif saat ini."}
+            </p>
+            {!searchQuery && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="btn-secondary text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                Tambah Bon Manual
+              </button>
+            )}
+          </div>
         ) : (
           <ul className="divide-y divide-violet-100/70">
             {unpaidGroups.map((group) => {
@@ -887,6 +927,13 @@ export function BonPage() {
                             <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 font-mono tabular-nums">
                               {group.bons.length} bon aktif
                             </span>
+                            {group.bons.some((b) =>
+                              pendingIds?.has(b.ID_BON),
+                            ) && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
+                                Menunggu Sync
+                              </span>
+                            )}
                             {group.worstDue && (
                               <span
                                 className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
@@ -924,6 +971,7 @@ export function BonPage() {
                         <BonPaymentHistory
                           payments={paymentsByBonId.get(singleBon.ID_BON)}
                           isOpen={Boolean(expandedPayments[singleBon.ID_BON])}
+                          pendingIds={pendingIds}
                           onToggle={() => togglePayments(singleBon.ID_BON)}
                           onEditPayment={(p) =>
                             setEditPaymentTarget({
@@ -1056,6 +1104,7 @@ export function BonPage() {
                                 <BonPaymentHistory
                                   payments={paymentsByBonId.get(b.ID_BON)}
                                   isOpen={Boolean(expandedPayments[b.ID_BON])}
+                                  pendingIds={pendingIds}
                                   onToggle={() => togglePayments(b.ID_BON)}
                                   onEditPayment={(p) =>
                                     setEditPaymentTarget({
@@ -1207,6 +1256,7 @@ export function BonPage() {
                       <BonPaymentHistory
                         payments={paymentsByBonId.get(b.ID_BON)}
                         isOpen={Boolean(expandedPayments[b.ID_BON])}
+                        pendingIds={pendingIds}
                         onToggle={() => togglePayments(b.ID_BON)}
                         onEditPayment={(p) =>
                           setEditPaymentTarget({
@@ -1233,7 +1283,8 @@ export function BonPage() {
       {/* Pay Bon Modal (Centered via Portal) */}
       <Modal
         open={Boolean(selectedBon)}
-        onClose={() => setSelectedBon(null)}
+        onClose={() => !submittingPay && setSelectedBon(null)}
+        preventClose={submittingPay}
         maxWidth="max-w-md"
         ariaLabelledBy="pay-bon-title"
       >
@@ -1382,6 +1433,12 @@ export function BonPage() {
                 />
               </div>
 
+              {addErrors.submit && (
+                <p role="alert" className="text-xs text-rose-600 font-medium">
+                  {addErrors.submit}
+                </p>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1407,7 +1464,8 @@ export function BonPage() {
       {/* Add Manual Bon Modal (Centered via Portal) */}
       <Modal
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => !submittingAdd && setAddOpen(false)}
+        preventClose={submittingAdd}
         maxWidth="max-w-lg"
         ariaLabelledBy="add-bon-title"
       >
@@ -1628,6 +1686,12 @@ export function BonPage() {
               </div>
             </div>
 
+            {addErrors.submit && (
+              <p role="alert" className="text-xs text-rose-600 font-medium">
+                {addErrors.submit}
+              </p>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1660,7 +1724,8 @@ export function BonPage() {
 
       <Modal
         open={Boolean(editBonTarget)}
-        onClose={() => setEditBonTarget(null)}
+        onClose={() => !editBonBusy && setEditBonTarget(null)}
+        preventClose={editBonBusy}
         maxWidth="max-w-md"
         ariaLabelledBy="edit-bon-title"
       >
@@ -1669,6 +1734,7 @@ export function BonPage() {
             key={editBonTarget.ID_BON}
             bon={editBonTarget}
             onClose={() => setEditBonTarget(null)}
+            onBusyChange={setEditBonBusy}
           />
         )}
       </Modal>
@@ -1714,6 +1780,7 @@ export function BonPage() {
       <Modal
         open={purgeOpen}
         onClose={() => !purging && setPurgeOpen(false)}
+        preventClose={purging}
         maxWidth="max-w-md"
         ariaLabelledBy="purge-all-bon-title"
       >

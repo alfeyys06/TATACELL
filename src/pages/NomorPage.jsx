@@ -4,6 +4,7 @@ import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { generateClientId } from "../utils/format.js";
 
 const JENIS_NOMOR_LIST = [
@@ -16,7 +17,7 @@ const JENIS_NOMOR_LIST = [
 ];
 
 export function NomorPage() {
-  const { snapshot, mutate, addToast } = useApp();
+  const { snapshot, isLoading, pendingIds, mutate, addToast } = useApp();
 
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState("");
@@ -116,8 +117,8 @@ export function NomorPage() {
           : "Nomor baru berhasil disimpan.",
       );
       setModalOpen(false);
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setErrors({ submit: formatErrorForUser(err) });
     } finally {
       setSubmitting(false);
     }
@@ -179,12 +180,30 @@ export function NomorPage() {
 
       {/* Unified divide-y List */}
       <GlassCard padding="p-0" className="overflow-hidden">
-        {filteredList.length === 0 ? (
-          <p className="text-center text-xs sm:text-sm text-slate-500 py-8 px-4">
-            {query
-              ? "Tidak ada nomor yang cocok dengan pencarian."
-              : "Belum ada data nomor tersimpan."}
-          </p>
+        {isLoading ? (
+          <div className="p-3 space-y-2.5">
+            <div className="skeleton h-12 w-full" />
+            <div className="skeleton h-12 w-full" />
+            <div className="skeleton h-12 w-full" />
+          </div>
+        ) : filteredList.length === 0 ? (
+          <div className="text-center py-8 px-4 space-y-2.5">
+            <p className="text-xs sm:text-sm text-slate-500">
+              {query
+                ? "Tidak ada nomor yang cocok dengan pencarian."
+                : "Belum ada data nomor tersimpan."}
+            </p>
+            {!query && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="btn-secondary text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                Simpan Nomor Baru
+              </button>
+            )}
+          </div>
         ) : (
           <ul className="divide-y divide-violet-100/70">
             {filteredList.map((item) => {
@@ -202,6 +221,11 @@ export function NomorPage() {
                       <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-violet-100 text-violet-800">
                         {item.JENIS_NOMOR}
                       </span>
+                      {pendingIds?.has(item.ID_NOMOR) && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
+                          Menunggu Sync
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs sm:text-sm font-mono tabular-nums font-bold text-violet-700 mt-0.5 select-all break-all">
                       {item.NOMOR_TUJUAN}
@@ -258,7 +282,8 @@ export function NomorPage() {
       {/* Add / Edit Modal (Centered via Portal) */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !submitting && setModalOpen(false)}
+        preventClose={submitting}
         maxWidth="max-w-md"
         ariaLabelledBy="nomor-modal-title"
       >
@@ -380,6 +405,12 @@ export function NomorPage() {
                 className="glass-input"
               />
             </div>
+
+            {errors.submit && (
+              <p role="alert" className="text-xs text-rose-600 font-medium">
+                {errors.submit}
+              </p>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button

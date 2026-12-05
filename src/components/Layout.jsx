@@ -7,6 +7,7 @@ import {
   DatabaseBackup,
   History,
   LayoutDashboard,
+  LogOut,
   Menu,
   PlusCircle,
   Receipt,
@@ -59,6 +60,8 @@ function SidebarContent({
   onSelectTab,
   syncQueueCount,
   failedCount,
+  authUser,
+  onLogout,
   onOpenQueue,
   onOpenReset,
   onClose,
@@ -143,6 +146,16 @@ function SidebarContent({
             {syncQueueCount}
           </span>
         </button>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-violet-200/80 bg-white/80 text-slate-600 hover:bg-violet-50 hover:text-violet-800 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Keluar (Logout)</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenReset}
@@ -151,8 +164,8 @@ function SidebarContent({
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Reset All Data</span>
         </button>
-        <p className="text-[10px] text-center text-slate-400">
-          7-Sheet GAS • Offline-First
+        <p className="text-[10px] text-center text-slate-400 truncate px-1">
+          {authUser?.email ? `${authUser.email} • ` : ""}Supabase Cloud
         </p>
       </div>
     </>
@@ -167,7 +180,10 @@ export function Layout({ children }) {
     syncQueue,
     isSyncing,
     usingOfflineFallback,
+    authUser,
+    logout,
     processSyncQueue,
+    syncAndReconcile,
     fetchBootstrap,
     resetAllData,
   } = useApp();
@@ -182,6 +198,7 @@ export function Layout({ children }) {
   const menuButtonRef = useRef(null);
 
   const failedCount = syncQueue.filter((q) => q.status === "failed").length;
+  const pendingCount = syncQueue.filter((q) => q.status === "pending").length;
 
   // WHY: Move focus back to the hamburger trigger synchronously before setting inert so Chrome never logs a retained-focus warning.
   const closeDrawer = useCallback(() => {
@@ -268,6 +285,8 @@ export function Layout({ children }) {
               onSelectTab={handleSelectTab}
               syncQueueCount={syncQueue.length}
               failedCount={failedCount}
+              authUser={authUser}
+              onLogout={logout}
               onOpenQueue={handleOpenQueue}
               onOpenReset={handleOpenReset}
             />
@@ -324,28 +343,41 @@ export function Layout({ children }) {
                 )}
 
                 <span
-                  className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-semibold border ${
-                    isOnline
-                      ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                      : "bg-rose-50 border-rose-200 text-rose-700"
+                  className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+                    isSyncing
+                      ? "bg-violet-50 border-violet-200 text-violet-700"
+                      : isOnline
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : "bg-rose-50 border-rose-200 text-rose-700"
                   }`}
                 >
-                  {isOnline ? (
+                  {isSyncing ? (
+                    <RefreshCw
+                      className="w-3 h-3 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : isOnline ? (
                     <Wifi className="w-3 h-3" aria-hidden="true" />
                   ) : (
                     <CloudOff className="w-3 h-3" aria-hidden="true" />
                   )}
-                  <span>{isOnline ? "Online" : "Offline"}</span>
+                  <span className="font-mono tabular-nums">
+                    {isSyncing
+                      ? `Menyinkronkan (${pendingCount || syncQueue.length})...`
+                      : isOnline
+                        ? "Online"
+                        : syncQueue.length > 0
+                          ? `Offline • ${syncQueue.length} antrean`
+                          : "Offline"}
+                  </span>
                 </span>
 
                 <button
                   type="button"
-                  onClick={() =>
-                    syncQueue.length > 0 ? processSyncQueue() : fetchBootstrap()
-                  }
+                  onClick={() => syncAndReconcile({ silent: false })}
                   disabled={isSyncing || !isOnline}
                   aria-label="Sinkronkan data sekarang"
-                  className="btn-secondary h-8 px-2.5 text-[11px]"
+                  className="btn-secondary h-8 min-h-0 px-2.5 text-[11px]"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`}
@@ -369,7 +401,9 @@ export function Layout({ children }) {
             {usingOfflineFallback && (
               <div className="glass-card border-amber-200/90 bg-amber-50/75 px-3 py-2 mb-2.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-900">
                 <span className="font-medium">
-                  Mode Offline — menampilkan data tersimpan terakhir
+                  {authUser?.isOfflineSession
+                    ? "Mode Offline (Sesi Tersimpan) — menampilkan data terakhir dari IndexedDB"
+                    : "Mode Offline — menampilkan data tersimpan terakhir"}
                 </span>
                 <button
                   type="button"
@@ -384,8 +418,8 @@ export function Layout({ children }) {
             {isOnline && syncQueue.length > 0 && (
               <div className="glass-card border-violet-200/90 bg-violet-50/80 px-3 py-2 mb-2.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-violet-900">
                 <span className="font-medium">
-                  {syncQueue.length} perubahan lokal siap dikirim ke Google
-                  Sheets.
+                  {syncQueue.length} perubahan lokal siap dikirim ke Supabase
+                  Cloud.
                 </span>
                 <button
                   type="button"
@@ -434,6 +468,11 @@ export function Layout({ children }) {
                   onSelectTab={handleSelectTab}
                   syncQueueCount={syncQueue.length}
                   failedCount={failedCount}
+                  authUser={authUser}
+                  onLogout={() => {
+                    closeDrawer();
+                    logout?.();
+                  }}
                   onOpenQueue={handleOpenQueue}
                   onOpenReset={handleOpenReset}
                   onClose={closeDrawer}
@@ -450,6 +489,7 @@ export function Layout({ children }) {
       <Modal
         open={resetOpen}
         onClose={() => !resetting && setResetOpen(false)}
+        preventClose={resetting}
         maxWidth="max-w-md"
         ariaLabelledBy="reset-all-data-title"
       >
@@ -468,7 +508,7 @@ export function Layout({ children }) {
                   : "Konfirmasi Reset Data"}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Langkah {resetStep} dari 2 • Reset operasional Google Sheets
+                Langkah {resetStep} dari 2 • Reset operasional Supabase Cloud
                 &amp; cache lokal
               </p>
             </div>

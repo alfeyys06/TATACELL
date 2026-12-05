@@ -18,34 +18,28 @@ export function EnvBanner() {
         <div className="text-xs sm:text-sm text-amber-950 space-y-1">
           <p className="font-semibold">
             {issue?.type === "permission"
-              ? "Izin Akses Google Sheets Ditolak (Apps Script)"
+              ? "Izin Akses Database Supabase Ditolak (RLS)"
               : issue
-                ? "Otentikasi Apps Script Ditolak (Unauthorized)"
-                : "Konfigurasi Backend Apps Script Belum Lengkap (.env)"}
+                ? "Sesi Login Supabase Kedaluwarsa (Unauthorized)"
+                : "Konfigurasi Backend Supabase Belum Lengkap (.env)"}
           </p>
           {issue?.type === "permission" ? (
             <ul className="text-[11px] sm:text-xs text-amber-800 list-disc list-inside space-y-0.5">
+              <li>{issue.message}</li>
               <li>
-                Pastikan Web App Apps Script di-deploy dengan{" "}
-                <strong>Execute as: Me</strong> dan{" "}
-                <strong>Who has access: Anyone</strong>.
+                Pastikan skema SQL di{" "}
+                <code>supabase/migrations/001_tatacell_schema.sql</code> sudah
+                dijalankan penuh pada SQL Editor Supabase.
               </li>
               <li>
-                Pastikan akun Google tersebut adalah{" "}
-                <strong>Pemilik / Editor</strong> Google Sheets dan{" "}
-                <code>SPREADSHEET_ID</code> di Script Properties benar.
-              </li>
-              <li>
-                Jalankan fungsi <code>bootstrap</code> di editor Apps Script
-                lalu klik <em>Review Permissions → Allow</em>, lalu{" "}
-                <strong>Deploy → Manage deployments → New version</strong>.
+                Pastikan Anda login dengan akun Owner yang terdaftar di{" "}
+                <strong>Authentication → Users</strong>.
               </li>
             </ul>
           ) : issue ? (
             <p className="text-xs text-amber-800">
-              {issue.message} Periksa kembali <code>VITE_API_KEY</code> di file{" "}
-              <code>.env</code> agar sama persis dengan Script Properties pada
-              Google Apps Script.
+              {issue.message} Gunakan tombol <strong>Keluar (Logout)</strong>{" "}
+              lalu masuk kembali dengan email dan password Owner Anda.
             </p>
           ) : (
             <ul className="text-xs text-amber-800 list-disc list-inside space-y-0.5">
@@ -55,7 +49,8 @@ export function EnvBanner() {
               <li>
                 Aplikasi tetap berjalan dalam{" "}
                 <strong>Mode Lokal (IndexedDB)</strong> hingga file{" "}
-                <code>.env</code> diisi dan server di-restart.
+                <code>.env</code> diisi dengan <code>VITE_SUPABASE_URL</code>{" "}
+                dan <code>VITE_SUPABASE_ANON_KEY</code>.
               </li>
             </ul>
           )}

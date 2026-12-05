@@ -16,6 +16,7 @@ export function ConfirmModal({
     <Modal
       open={open}
       onClose={busy ? undefined : onCancel}
+      preventClose={busy}
       maxWidth="max-w-md"
       ariaLabelledBy="confirm-modal-title"
     >

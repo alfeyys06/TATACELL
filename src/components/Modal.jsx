@@ -7,6 +7,7 @@ export function Modal({
   children,
   maxWidth = "max-w-md",
   ariaLabelledBy,
+  preventClose = false,
 }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -15,7 +16,7 @@ export function Modal({
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !preventClose) {
         onClose?.();
       }
     };
@@ -25,7 +26,7 @@ export function Modal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, preventClose]);
 
   if (!open) return null;
 
@@ -37,7 +38,7 @@ export function Modal({
       aria-modal="true"
       aria-labelledby={ariaLabelledBy}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+        if (e.target === e.currentTarget && !preventClose) onClose?.();
       }}
     >
       <div

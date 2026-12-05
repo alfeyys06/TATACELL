@@ -1,14 +1,30 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import zlib from 'node:zlib';
 import {
   computeTransactionAccounting,
   getTransactionDelta,
   recomputeRingkasanFromLists,
 } from '../src/utils/transactionMath.js';
-import { classifyAppsScriptError } from '../src/services/api.js';
+import { formatErrorForUser, mapError } from '../src/utils/errorMapper.js';
+import {
+  classifySupabaseError,
+  getEnvDiagnostics,
+  validateBonPaymentAmount,
+} from '../src/services/api.js';
+import {
+  createRememberMeStorage,
+  getRememberMePreference,
+  REMEMBER_ME_KEY,
+  setRememberMePreference,
+} from '../src/services/supabaseClient.js';
+import { parseTataCellWorkbook } from '../src/utils/xlsxParser.js';
 import { parseAndValidateImport, parseCsvText } from '../src/utils/csv.js';
 import {
   applyOptimisticMutation,
+  extractPendingEntityIds,
   partitionBatchSyncResults,
 } from '../src/db/localDb.js';
 import { createEmptySnapshot } from '../src/utils/schema.js';
@@ -954,16 +970,59 @@ test('Phase 3 Audit: CSV transaksi defaults enforce pure principal and zero BON 
   assert.equal(parsed.validRows[1].payload.nominal_tagihan, 103000);
 });
 
-test('Phase 3 Audit: classifyAppsScriptError flags Google document permission error', () => {
-  const perm = classifyAppsScriptError(
-    'Anda tidak memiliki izin untuk mengakses dokumen yang diminta.',
-  );
-  assert.equal(perm.isPermissionError, true);
-  assert.equal(perm.isUnauthorized, false);
+test('Supabase Migration: classifySupabaseError handles network, auth JWT, and RLS 42501', () => {
+  const net = classifySupabaseError(new TypeError('Failed to fetch'));
+  assert.equal(net.isNetworkError, true);
+  assert.equal(net.isUnauthorized, false);
 
-  const auth = classifyAppsScriptError('Unauthorized: invalid API key', 401);
+  const auth = classifySupabaseError({ message: 'JWT expired', status: 401 });
   assert.equal(auth.isUnauthorized, true);
   assert.equal(auth.isPermissionError, false);
+
+  const rls = classifySupabaseError({
+    code: '42501',
+    message: 'new row violates row-level security policy',
+    status: 403,
+  });
+  assert.equal(rls.isPermissionError, true);
+  assert.equal(rls.isUnauthorized, false);
+
+  const diag = getEnvDiagnostics();
+  assert.equal(typeof diag.isConfigured, 'boolean');
+  assert.ok(Array.isArray(diag.issues));
+});
+
+test('Supabase Migration: parseTataCellWorkbook reads production Excel and matches RINGKASAN 100%', async () => {
+  const xlsxPath = path.resolve(process.cwd(), 'TataCell_Production (1).xlsx');
+  assert.ok(fs.existsSync(xlsxPath), 'TataCell_Production (1).xlsx harus ada di root');
+
+  const parsed = await parseTataCellWorkbook(fs.readFileSync(xlsxPath), (slice) =>
+    zlib.inflateRawSync(slice),
+  );
+  const { tables, snapshot, expectedRingkasan } = parsed;
+
+  assert.equal(tables.master.length, 25);
+  assert.equal(tables.transaksi.length, 262);
+  assert.equal(tables.mutasi_kas.length, 16);
+  assert.equal(tables.bon.length, 3);
+  assert.equal(tables.pembayaran_bon.length, 1);
+  assert.equal(tables.data_nomor.length, 4);
+
+  const tsPattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+  for (const row of [...tables.transaksi, ...tables.mutasi_kas, ...tables.pembayaran_bon]) {
+    assert.match(row.timestamp, tsPattern);
+    assert.ok(!row.timestamp.includes('Z'));
+  }
+
+  const computed = recomputeRingkasanFromLists(snapshot);
+  assert.equal(computed['SALDO CASH SAAT INI'], expectedRingkasan['SALDO CASH SAAT INI']);
+  assert.equal(computed['SALDO DIGITAL SAAT INI'], expectedRingkasan['SALDO DIGITAL SAAT INI']);
+  assert.equal(computed['TOTAL OMZET NOMINAL'], expectedRingkasan['TOTAL OMZET NOMINAL']);
+  assert.equal(computed['TOTAL FEE CASH'], expectedRingkasan['TOTAL FEE CASH']);
+  assert.equal(computed['TOTAL FEE SALDO'], expectedRingkasan['TOTAL FEE SALDO']);
+  assert.equal(computed['TOTAL PENDAPATAN FEE'], expectedRingkasan['TOTAL PENDAPATAN FEE']);
+  assert.equal(computed['TOTAL PIUTANG TERSISA'], expectedRingkasan['TOTAL PIUTANG TERSISA']);
+  assert.equal(computed['JUMLAH TRANSAKSI'], expectedRingkasan['JUMLAH TRANSAKSI']);
 });
 
 test('dateUtils: toDateKey never shifts local dates and converts ISO UTC to WIB', () => {
@@ -1049,4 +1108,138 @@ test('dateUtils: BON TANGGAL_BON and CSV import normalize ISO UTC to local date'
   assert.equal(parsed.validRows[1].payload.timestamp, '2026-12-02 00:00:00');
   assert.equal(parsed.errors.length, 1);
   assert.equal(parsed.errors[0].row, 4);
+});
+
+test('Pillar 3: errorMapper maps Auth, RLS, Duplicate, Check Constraints, Network & Unknown cleanly', () => {
+  const invalidCreds = mapError({ message: 'Invalid login credentials' });
+  assert.equal(invalidCreds.category, 'auth');
+  assert.match(invalidCreds.message, /Email atau kata sandi salah/i);
+
+  const unconfirmed = mapError({ message: 'Email not confirmed' });
+  assert.equal(unconfirmed.category, 'auth');
+  assert.match(unconfirmed.message, /belum terverifikasi/i);
+
+  const expired = mapError({ message: 'JWT expired', status: 401 });
+  assert.equal(expired.isUnauthorized, true);
+  assert.match(expired.message, /Sesi login berakhir/i);
+
+  const rls = mapError({ code: '42501', message: 'permission denied' });
+  assert.equal(rls.isPermissionError, true);
+  assert.match(rls.message, /Akses ditolak/i);
+
+  const dup = mapError({ code: '23505', message: 'duplicate key value violates unique constraint' });
+  assert.equal(dup.isDuplicateKey, true);
+
+  const checkViolation = mapError({ code: '23514', message: 'new row violates check constraint' });
+  assert.equal(checkViolation.isValidationError, true);
+  assert.match(checkViolation.message, /Nilai input tidak valid/i);
+
+  const net = mapError(new TypeError('Failed to fetch'));
+  assert.equal(net.isNetworkError, true);
+  assert.match(net.message, /antrean offline/i);
+
+  const aborted = mapError(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+  assert.equal(aborted.isNetworkError, true);
+  assert.equal(aborted.isTimeout, true);
+
+  const unknown = formatErrorForUser({ message: 'postgres strange failure XYZ' }, 'Gagal menyimpan');
+  assert.match(unknown, /^Gagal menyimpan \(postgres strange failure XYZ\)$/);
+});
+
+test('Pillar 2: createRememberMeStorage isolates localStorage vs sessionStorage based on preference', () => {
+  const makeMockStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      _map: map,
+    };
+  };
+
+  const local = makeMockStorage();
+  const session = makeMockStorage();
+  const adapter = createRememberMeStorage({ local, session });
+
+  // Default rememberMe === true
+  assert.equal(getRememberMePreference(local), true);
+  adapter.setItem('sb-test-auth-token', 'tok-local');
+  assert.equal(local.getItem('sb-test-auth-token'), 'tok-local');
+  assert.equal(session.getItem('sb-test-auth-token'), null);
+  assert.equal(adapter.getItem('sb-test-auth-token'), 'tok-local');
+
+  // Switch to rememberMe === false -> writes to sessionStorage & clears localStorage copy
+  setRememberMePreference(false, local);
+  assert.equal(local.getItem(REMEMBER_ME_KEY), 'false');
+  assert.equal(getRememberMePreference(local), false);
+  adapter.setItem('sb-test-auth-token', 'tok-session');
+  assert.equal(session.getItem('sb-test-auth-token'), 'tok-session');
+  assert.equal(local.getItem('sb-test-auth-token'), null);
+  assert.equal(adapter.getItem('sb-test-auth-token'), 'tok-session');
+
+  // removeItem cleans BOTH storages
+  local.setItem('sb-test-auth-token', 'stale-local');
+  adapter.removeItem('sb-test-auth-token');
+  assert.equal(local.getItem('sb-test-auth-token'), null);
+  assert.equal(session.getItem('sb-test-auth-token'), null);
+});
+
+test('Pillar 4: offline pay_bon replay is idempotent, extractPendingEntityIds & batch failure isolation work', () => {
+  let snap = createEmptySnapshot();
+  snap = applyOptimisticMutation(snap, 'add_bon', {
+    id_bon: 'BON-IDEM',
+    nama_pelanggan: 'Pak Budi',
+    tanggal_bon: '2026-12-05',
+    nominal_tagihan: 100000,
+    total_dibayar: 0,
+  });
+
+  const payPayload = {
+    id_pembayaran: 'PAY-IDEM-1',
+    id_bon: 'BON-IDEM',
+    timestamp: '2026-12-05 10:00:00',
+    nominal_bayar: 40000,
+    metode_bayar: 'CASH',
+    catatan: 'Cicilan 1',
+  };
+
+  // Re-apply identical pay_bon twice (e.g., bootstrap overlay + retry)
+  snap = applyOptimisticMutation(snap, 'pay_bon', payPayload);
+  snap = applyOptimisticMutation(snap, 'pay_bon', payPayload);
+
+  assert.equal(snap.pembayaran_bon.length, 1);
+  assert.equal(snap.mutasi_kas.length, 1);
+  assert.equal(snap.bon[0].TOTAL_DIBAYAR, 40000);
+  assert.equal(snap.bon[0].SISA_TAGIHAN, 60000);
+  assert.equal(snap.ringkasan['SALDO CASH SAAT INI'], 40000);
+
+  // Pending badges should include pending items and exclude permanently failed items
+  const ids = extractPendingEntityIds([
+    { id: 1, status: 'pending', action: 'add_transaksi', payload: { id_transaksi: 'TRX-P1' } },
+    { id: 2, status: 'pending', action: 'pay_bon', payload: { id_pembayaran: 'PAY-P2', id_bon: 'BON-1' } },
+    { id: 3, status: 'failed', action: 'add_mutasi', payload: { id_mutasi: 'MTS-F3' } },
+  ]);
+  assert.equal(ids.has('TRX-P1'), true);
+  assert.equal(ids.has('PAY-P2'), true);
+  assert.equal(ids.has('MTS-PAY-P2'), true);
+  assert.equal(ids.has('BON-1'), true);
+  assert.equal(ids.has('MTS-F3'), false);
+
+  // Permanent validation failure in batch does not block surrounding valid items
+  const { succeededIds, failedItems } = partitionBatchSyncResults(
+    [{ id: 10 }, { id: 11 }, { id: 12 }],
+    [
+      { ok: true, id: 'A' },
+      { ok: false, id: 'B', error: 'Nominal tidak valid', isNetworkError: false },
+      { ok: true, id: 'C' },
+    ],
+  );
+  assert.deepEqual(succeededIds, [10, 12]);
+  assert.deepEqual(failedItems, [{ id: 11, error: 'Nominal tidak valid' }]);
+
+  // Overpayment guard rejects > remaining balance and non-positive amounts
+  assert.equal(validateBonPaymentAmount(20000, 20000), '');
+  assert.match(validateBonPaymentAmount(25000, 20000), /melebihi sisa tagihan/i);
+  assert.match(validateBonPaymentAmount(0, 20000), /lebih dari 0/i);
+  assert.match(validateBonPaymentAmount('abc', 20000), /lebih dari 0/i);
 });

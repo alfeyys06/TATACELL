@@ -27,7 +27,7 @@ export function buildWhatsappUrl(phone, message) {
   return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 }
 
-// WHY: Client-generated IDs keep retries idempotent so offline sync never duplicates rows on Apps Script.
+// WHY: Client-generated IDs keep retries idempotent so offline sync never duplicates rows in Supabase.
 export function generateClientId(prefix) {
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
   return `${prefix}-${Date.now()}-${rand}`;

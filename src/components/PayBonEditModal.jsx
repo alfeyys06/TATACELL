@@ -8,9 +8,10 @@ import {
   getTodayDateKey,
   toDateKey,
 } from "../utils/dateUtils.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { Modal } from "./Modal.jsx";
 
-function PayBonEditForm({ payment, customerName, onClose }) {
+function PayBonEditForm({ payment, customerName, onClose, onBusyChange }) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
     () => toDateKey(payment.TIMESTAMP) || getTodayDateKey(),
@@ -40,6 +41,8 @@ function PayBonEditForm({ payment, customerName, onClose }) {
   const handleConfirmCancelPayment = async () => {
     if (canceling || submitting) return;
     setCanceling(true);
+    onBusyChange?.(true);
+    setError("");
     try {
       if (payment.isOrphanMutasi) {
         await mutate(
@@ -55,10 +58,11 @@ function PayBonEditForm({ payment, customerName, onClose }) {
         );
       }
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setCanceling(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -76,6 +80,8 @@ function PayBonEditForm({ payment, customerName, onClose }) {
     }
 
     setSubmitting(true);
+    onBusyChange?.(true);
+    setError("");
     try {
       const timestamp = buildLocalTimestamp(tanggal, jam || "00:00:00");
 
@@ -107,10 +113,11 @@ function PayBonEditForm({ payment, customerName, onClose }) {
         );
       }
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -316,10 +323,13 @@ function PayBonEditForm({ payment, customerName, onClose }) {
 }
 
 export function PayBonEditModal({ open, payment, customerName = "", onClose }) {
+  const [busy, setBusy] = useState(false);
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={busy ? undefined : onClose}
+      preventClose={busy}
       maxWidth="max-w-md"
       ariaLabelledBy="edit-pay-bon-title"
     >
@@ -329,6 +339,7 @@ export function PayBonEditModal({ open, payment, customerName = "", onClose }) {
           payment={payment}
           customerName={customerName}
           onClose={onClose}
+          onBusyChange={setBusy}
         />
       )}
     </Modal>

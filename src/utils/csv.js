@@ -101,7 +101,7 @@ export function downloadCsvTemplate(sheetName) {
 export function exportFullBackupJson(snapshot) {
   const payload = {
     app: "Tata Cell POS",
-    schemaVersion: "7-sheet-final",
+    schemaVersion: "supabase-cloud-v1",
     exportedAt: getNowTimestamp(),
     data: snapshot,
   };

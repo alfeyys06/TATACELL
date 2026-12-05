@@ -1,5 +1,5 @@
 /**
- * TATA CELL - 7-Sheet Schema Contract & Default Master Seed
+ * TATA CELL - Canonical 7-Entity Schema Contract & Default Master Seed
  */
 
 export const SHEET_HEADERS = {

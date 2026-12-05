@@ -30,7 +30,7 @@ export function inferDefaultFlow(serviceName = "") {
 
 /**
  * Single source of truth for transaction principal & fee accounting matching
- * the official Google Sheets RINGKASAN formulas:
+ * Supabase v_ringkasan formulas:
  *   SALDO CASH    = SUM(MUTASI_KAS[CASH])  + SUM(TRANSAKSI.MUTASI_CASH)  + SUM(TRANSAKSI.FEE_CASH)
  *   SALDO DIGITAL = SUM(MUTASI_KAS[SALDO]) + SUM(TRANSAKSI.MUTASI_SALDO) + SUM(TRANSAKSI.FEE_SALDO)
  *
@@ -126,7 +126,7 @@ export function getTransactionDelta(trx = {}) {
 }
 
 /**
- * Recompute all 8 RINGKASAN KPIs using the exact official Google Sheets formulas.
+ * Recompute all 8 RINGKASAN KPIs using the exact v_ringkasan formulas.
  */
 export function recomputeRingkasanFromLists(snapshot = {}) {
   const transaksi = (snapshot.transaksi || []).filter(

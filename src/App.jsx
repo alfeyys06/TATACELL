@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AuthGate } from "./components/AuthGate.jsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.jsx";
 import { Layout } from "./components/Layout.jsx";
 import { ToastContainer } from "./components/ToastContainer.jsx";
@@ -51,12 +52,16 @@ function ActiveView() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppProvider>
-        <Layout>
-          <ActiveView />
-        </Layout>
-        <ToastContainer />
-      </AppProvider>
+      <AuthGate>
+        {({ authUser, onLogout }) => (
+          <AppProvider authUser={authUser} onLogout={onLogout}>
+            <Layout>
+              <ActiveView />
+            </Layout>
+            <ToastContainer />
+          </AppProvider>
+        )}
+      </AuthGate>
     </ErrorBoundary>
   );
 }

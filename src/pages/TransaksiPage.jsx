@@ -10,6 +10,7 @@ import {
 import { GlassCard } from "../components/GlassCard.jsx";
 import { NomorPickerModal } from "../components/NomorPickerModal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { formatRupiah, generateClientId } from "../utils/format.js";
 import {
   buildLocalTimestamp,
@@ -60,7 +61,7 @@ function formatSigned(val) {
 }
 
 export function TransaksiPage() {
-  const { snapshot, layananList, mutate } = useApp();
+  const { snapshot, layananList, mutate, addToast } = useApp();
 
   // Tanggal & Jam
   const [tanggalTrx, setTanggalTrx] = useState(getTodayDateKey);
@@ -173,17 +174,25 @@ export function TransaksiPage() {
       nextErr.nominalProduk = "Nominal pokok harus lebih dari 0.";
     }
     if (hasFee) {
-      if (
-        (feeMode === "CASH" || feeMode === "BOTH") &&
-        toSafeNumber(feeCashInput) < 0
-      ) {
-        nextErr.feeCash = "Fee cash tidak boleh negatif.";
+      if (feeMode === "CASH" || feeMode === "BOTH") {
+        const fc = feeCashInput === "" ? 0 : Number(feeCashInput);
+        if (!Number.isFinite(fc) || fc < 0) {
+          nextErr.feeCash = "Fee cash harus angka >= 0.";
+        }
       }
-      if (
-        (feeMode === "SALDO" || feeMode === "BOTH") &&
-        toSafeNumber(feeSaldoInput) < 0
-      ) {
-        nextErr.feeSaldo = "Fee saldo tidak boleh negatif.";
+      if (feeMode === "SALDO" || feeMode === "BOTH") {
+        const fs = feeSaldoInput === "" ? 0 : Number(feeSaldoInput);
+        if (!Number.isFinite(fs) || fs < 0) {
+          nextErr.feeSaldo = "Fee saldo harus angka >= 0.";
+        }
+      }
+    }
+    if (arahMutasi === "CUSTOM") {
+      if (customCash !== "" && !Number.isFinite(Number(customCash))) {
+        nextErr.submit = "Nilai mutasi cash manual harus angka yang valid.";
+      }
+      if (customSaldo !== "" && !Number.isFinite(Number(customSaldo))) {
+        nextErr.submit = "Nilai mutasi saldo manual harus angka yang valid.";
       }
     }
     if (statusBayar === "BON") {
@@ -209,7 +218,6 @@ export function TransaksiPage() {
 
     setSubmitting(true);
     try {
-      // WHY: Keep nama_sumber in payload as '' to preserve the 7-sheet Apps Script API contract.
       const payload = {
         id_transaksi: generateClientId("TRX"),
         timestamp: buildLocalTimestamp(tanggalTrx, jamTrx || null),
@@ -241,18 +249,25 @@ export function TransaksiPage() {
       );
 
       if (isNewNumber && saveToBukuNomor) {
-        await mutate(
-          "save_nomor",
-          {
-            id_nomor: generateClientId("NMR"),
-            nama_pemilik: namaPelanggan.trim() || "Pelanggan",
-            jenis_nomor: inferJenisNomor(namaLayanan),
-            penyedia_bank: "",
-            nomor_tujuan: trimmedNomor,
-            catatan: `Disimpan otomatis dari transaksi ${namaLayanan}`,
-          },
-          "Nomor pelanggan baru disimpan ke Buku Nomor.",
-        );
+        try {
+          await mutate(
+            "save_nomor",
+            {
+              id_nomor: generateClientId("NMR"),
+              nama_pemilik: namaPelanggan.trim() || "Pelanggan",
+              jenis_nomor: inferJenisNomor(namaLayanan),
+              penyedia_bank: "",
+              nomor_tujuan: trimmedNomor,
+              catatan: `Disimpan otomatis dari transaksi ${namaLayanan}`,
+            },
+            "Nomor pelanggan baru disimpan ke Buku Nomor.",
+          );
+        } catch (nomorErr) {
+          addToast(
+            "warning",
+            `Transaksi tersimpan, namun gagal simpan ke Buku Nomor: ${formatErrorForUser(nomorErr)}`,
+          );
+        }
       }
 
       setNominalProduk("");
@@ -268,8 +283,11 @@ export function TransaksiPage() {
       setStatusBayar("LUNAS");
       setJamTrx(getNowTime());
       setErrors({});
-    } catch {
-      // Error toast handled by AppContext
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        submit: formatErrorForUser(err, "Gagal menyimpan transaksi."),
+      }));
     } finally {
       setSubmitting(false);
     }
@@ -881,6 +899,15 @@ export function TransaksiPage() {
               </span>
             </div>
           </div>
+
+          {errors.submit && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50/85 px-3 py-2 text-xs text-rose-700 font-medium"
+            >
+              {errors.submit}
+            </div>
+          )}
 
           <button
             type="submit"

@@ -56,7 +56,7 @@ export async function clearSyncQueue() {
   await localDb.syncQueue.clear();
 }
 
-// WHY: Recompute 8 KPIs locally during offline mutations using the exact Google Sheets RINGKASAN formula.
+// WHY: Recompute 8 KPIs locally during offline mutations using the exact Supabase v_ringkasan formula.
 export function recomputeLocalRingkasan(snapshot) {
   return recomputeRingkasanFromLists(snapshot);
 }
@@ -124,6 +124,27 @@ function cascadeDeleteBons(next, bonIdSet) {
   }
 }
 
+export function extractPendingEntityIds(syncQueue = []) {
+  const ids = new Set();
+  for (const item of syncQueue) {
+    if (!item || item.status === "failed") continue;
+    const p = item.payload || {};
+    for (const key of [
+      "id_transaksi",
+      "id_mutasi",
+      "id_bon",
+      "id_pembayaran",
+      "id_nomor",
+      "id",
+    ]) {
+      const val = String(p[key] || "").trim();
+      if (val) ids.add(val);
+    }
+    if (p.id_pembayaran) ids.add(`MTS-${p.id_pembayaran}`);
+  }
+  return ids;
+}
+
 export function partitionBatchSyncResults(targets = [], results = []) {
   const succeededIds = [];
   const failedItems = [];
@@ -189,20 +210,22 @@ export function applyOptimisticMutation(snapshot, action, payload) {
       const tagihan =
         Number(payload.nominal_tagihan) ||
         Number(payload.nominal_produk) + feeCash;
-      next.bon.unshift({
-        ID_BON: bonId,
-        NAMA_PELANGGAN: payload.nama_pelanggan,
-        NOMOR_TELEPON: payload.nomor_tujuan || "",
-        ID_TRANSAKSI: payload.id_transaksi,
-        TANGGAL_BON: toDateKey(payload.timestamp),
-        JATUH_TEMPO: payload.jatuh_tempo || "",
-        NOMINAL_TAGIHAN: tagihan,
-        TOTAL_DIBAYAR: 0,
-        SISA_TAGIHAN: tagihan,
-        STATUS_BON: "BELUM_LUNAS",
-        CATATAN: payload.catatan || "",
-        DIHAPUS: "TIDAK",
-      });
+      if (!next.bon.some((b) => b.ID_BON === bonId)) {
+        next.bon.unshift({
+          ID_BON: bonId,
+          NAMA_PELANGGAN: payload.nama_pelanggan,
+          NOMOR_TELEPON: payload.nomor_tujuan || "",
+          ID_TRANSAKSI: payload.id_transaksi,
+          TANGGAL_BON: toDateKey(payload.timestamp),
+          JATUH_TEMPO: payload.jatuh_tempo || "",
+          NOMINAL_TAGIHAN: tagihan,
+          TOTAL_DIBAYAR: 0,
+          SISA_TAGIHAN: tagihan,
+          STATUS_BON: "BELUM_LUNAS",
+          CATATAN: payload.catatan || "",
+          DIHAPUS: "TIDAK",
+        });
+      }
     }
   } else if (action === "add_bon") {
     const tagihan = Number(payload.nominal_tagihan) || 0;
@@ -256,34 +279,38 @@ export function applyOptimisticMutation(snapshot, action, payload) {
       CATATAN: payload.catatan || "",
       DIHAPUS: "TIDAK",
     };
-    if (
-      !next.pembayaran_bon.some((p) => p.ID_PEMBAYARAN === payRow.ID_PEMBAYARAN)
-    ) {
+    const payAlreadyApplied = next.pembayaran_bon.some(
+      (p) => p.ID_PEMBAYARAN === payRow.ID_PEMBAYARAN,
+    );
+    if (!payAlreadyApplied) {
       next.pembayaran_bon.unshift(payRow);
+
+      next.bon = next.bon.map((b) => {
+        if (b.ID_BON !== payload.id_bon) return b;
+        const dibayar = (Number(b.TOTAL_DIBAYAR) || 0) + bayar;
+        const sisa = Math.max(0, (Number(b.NOMINAL_TAGIHAN) || 0) - dibayar);
+        return {
+          ...b,
+          TOTAL_DIBAYAR: dibayar,
+          SISA_TAGIHAN: sisa,
+          STATUS_BON: sisa === 0 ? "LUNAS" : "SEBAGIAN",
+        };
+      });
+
+      const linkedMutId = `MTS-${payload.id_pembayaran}`;
+      if (!next.mutasi_kas.some((m) => m.ID_MUTASI === linkedMutId)) {
+        next.mutasi_kas.unshift({
+          ID_MUTASI: linkedMutId,
+          TIMESTAMP: payload.timestamp,
+          JENIS_ASET: payload.metode_bayar === "SALDO" ? "SALDO" : "CASH",
+          KATEGORI_MUTASI: "PEMBAYARAN_BON",
+          NOMINAL_MUTASI: bayar,
+          KETERANGAN: `Bayar Bon ${payload.id_bon}`,
+          REFERENSI_ID: payload.id_pembayaran,
+          DIHAPUS: "TIDAK",
+        });
+      }
     }
-
-    next.bon = next.bon.map((b) => {
-      if (b.ID_BON !== payload.id_bon) return b;
-      const dibayar = (Number(b.TOTAL_DIBAYAR) || 0) + bayar;
-      const sisa = Math.max(0, (Number(b.NOMINAL_TAGIHAN) || 0) - dibayar);
-      return {
-        ...b,
-        TOTAL_DIBAYAR: dibayar,
-        SISA_TAGIHAN: sisa,
-        STATUS_BON: sisa === 0 ? "LUNAS" : "SEBAGIAN",
-      };
-    });
-
-    next.mutasi_kas.unshift({
-      ID_MUTASI: `MTS-${payload.id_pembayaran}`,
-      TIMESTAMP: payload.timestamp,
-      JENIS_ASET: payload.metode_bayar === "SALDO" ? "SALDO" : "CASH",
-      KATEGORI_MUTASI: "PEMBAYARAN_BON",
-      NOMINAL_MUTASI: bayar,
-      KETERANGAN: `Bayar Bon ${payload.id_bon}`,
-      REFERENSI_ID: payload.id_pembayaran,
-      DIHAPUS: "TIDAK",
-    });
   } else if (action === "save_nomor") {
     const nomorRow = {
       ID_NOMOR: payload.id_nomor,

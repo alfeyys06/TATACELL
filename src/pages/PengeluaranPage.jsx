@@ -13,6 +13,7 @@ import { ConfirmModal } from "../components/ConfirmModal.jsx";
 import { GlassCard } from "../components/GlassCard.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useApp } from "../context/appContextObj.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { formatRupiah, generateClientId } from "../utils/format.js";
 import {
   buildLocalTimestamp,
@@ -56,7 +57,7 @@ function categoryLabel(code) {
   return all.find((c) => c.value === code)?.label || code;
 }
 
-function MutasiEditForm({ mutasi, onClose }) {
+function MutasiEditForm({ mutasi, onClose, onBusyChange }) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
     () => toDateKey(mutasi.TIMESTAMP) || getTodayDateKey(),
@@ -89,6 +90,7 @@ function MutasiEditForm({ mutasi, onClose }) {
     }
 
     setSubmitting(true);
+    onBusyChange?.(true);
     setError("");
     try {
       const signedNominal = isExpenseCat ? -Math.abs(num) : Math.abs(num);
@@ -106,10 +108,11 @@ function MutasiEditForm({ mutasi, onClose }) {
         "Catatan mutasi kas diperbarui.",
       );
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -276,7 +279,7 @@ function MutasiEditForm({ mutasi, onClose }) {
 }
 
 export function PengeluaranPage({ initialMode = "" }) {
-  const { snapshot, mutate } = useApp();
+  const { snapshot, isLoading, pendingIds, mutate } = useApp();
 
   const [mode, setMode] = useState(() =>
     initialMode === "INCOME" ? "INCOME" : "EXPENSE",
@@ -293,6 +296,7 @@ export function PengeluaranPage({ initialMode = "" }) {
 
   const [historyFilter, setHistoryFilter] = useState("ALL");
   const [editTarget, setEditTarget] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -457,9 +461,13 @@ export function PengeluaranPage({ initialMode = "" }) {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Total Pengeluaran
             </p>
-            <p className="mt-0.5 text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-rose-600 truncate">
-              -{formatRupiah(expenseSummary.total)}
-            </p>
+            {isLoading ? (
+              <div className="skeleton h-7 w-36 mt-1" />
+            ) : (
+              <p className="mt-0.5 text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-rose-600 truncate">
+                -{formatRupiah(expenseSummary.total)}
+              </p>
+            )}
           </div>
           <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
             <TrendingDown className="w-4 h-4" aria-hidden="true" />
@@ -709,7 +717,13 @@ export function PengeluaranPage({ initialMode = "" }) {
           ))}
         </div>
 
-        {groupedByDate.length === 0 ? (
+        {isLoading ? (
+          <GlassCard className="space-y-2.5">
+            <div className="skeleton h-4 w-32" />
+            <div className="skeleton h-10 w-full" />
+            <div className="skeleton h-10 w-full" />
+          </GlassCard>
+        ) : groupedByDate.length === 0 ? (
           <GlassCard>
             <p className="text-center text-xs sm:text-sm text-slate-500 py-6">
               Belum ada riwayat pada kategori ini.
@@ -756,6 +770,11 @@ export function PengeluaranPage({ initialMode = "" }) {
                           <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-violet-100 text-violet-800">
                             {m.JENIS_ASET}
                           </span>
+                          {pendingIds?.has(m.ID_MUTASI) && (
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
+                              Menunggu Sync
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs sm:text-sm font-medium text-slate-800 mt-0.5 truncate">
                           {m.KETERANGAN || "-"}
@@ -805,7 +824,8 @@ export function PengeluaranPage({ initialMode = "" }) {
 
       <Modal
         open={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
+        onClose={() => !editBusy && setEditTarget(null)}
+        preventClose={editBusy}
         maxWidth="max-w-md"
         ariaLabelledBy="edit-mutasi-title"
       >
@@ -814,6 +834,7 @@ export function PengeluaranPage({ initialMode = "" }) {
             key={editTarget.ID_MUTASI}
             mutasi={editTarget}
             onClose={() => setEditTarget(null)}
+            onBusyChange={setEditBusy}
           />
         )}
       </Modal>

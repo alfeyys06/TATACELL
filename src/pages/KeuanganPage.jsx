@@ -30,12 +30,19 @@ import {
   isDateKeyInRange,
   toDateKey,
 } from "../utils/dateUtils.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import {
   computeTransactionAccounting,
   getTransactionDelta,
 } from "../utils/transactionMath.js";
 
-function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
+function TransaksiEditForm({
+  trx,
+  linkedBon,
+  layananList,
+  onClose,
+  onBusyChange,
+}) {
   const { mutate } = useApp();
   const [tanggal, setTanggal] = useState(
     () => toDateKey(trx.TIMESTAMP) || getTodayDateKey(),
@@ -103,6 +110,8 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
   const handleConfirmCancelTrx = async () => {
     if (canceling || submitting) return;
     setCanceling(true);
+    onBusyChange?.(true);
+    setError("");
     try {
       await mutate(
         "soft_delete",
@@ -110,10 +119,11 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
         "Transaksi dibatalkan & saldo berhasil dipulihkan.",
       );
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setCanceling(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -121,13 +131,22 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
     e.preventDefault();
     if (submitting || canceling) return;
     const numProduk = Number(nominalProduk);
+    const numMutCash = Number(mutasiCash);
+    const numMutSaldo = Number(mutasiSaldo);
     const numFeeCash = Number(feeCash);
     const numFeeSaldo = Number(feeSaldo);
+    const numTagihan =
+      nominalTagihan !== ""
+        ? Number(nominalTagihan)
+        : editPreview.suggestedTagihan;
 
     if (!tanggal) return setError("Tanggal wajib diisi.");
     if (!namaLayanan.trim()) return setError("Jenis layanan wajib dipilih.");
     if (!Number.isFinite(numProduk) || numProduk <= 0) {
       return setError("Nominal produk harus lebih dari 0.");
+    }
+    if (!Number.isFinite(numMutCash) || !Number.isFinite(numMutSaldo)) {
+      return setError("Mutasi cash dan saldo harus berupa angka valid.");
     }
     if (!Number.isFinite(numFeeCash) || numFeeCash < 0) {
       return setError("Fee cash tidak boleh negatif.");
@@ -135,11 +154,17 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
     if (!Number.isFinite(numFeeSaldo) || numFeeSaldo < 0) {
       return setError("Fee saldo tidak boleh negatif.");
     }
-    if (statusBayar === "BON" && !namaPelanggan.trim()) {
-      return setError("Nama pelanggan wajib diisi untuk transaksi BON.");
+    if (statusBayar === "BON") {
+      if (!namaPelanggan.trim()) {
+        return setError("Nama pelanggan wajib diisi untuk transaksi BON.");
+      }
+      if (!Number.isFinite(numTagihan) || numTagihan <= 0) {
+        return setError("Nominal tagihan BON harus lebih dari 0.");
+      }
     }
 
     setSubmitting(true);
+    onBusyChange?.(true);
     setError("");
     try {
       await mutate(
@@ -148,7 +173,7 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
           id_transaksi: trx.ID_TRANSAKSI,
           timestamp: buildLocalTimestamp(tanggal, jam || "00:00:00"),
           nama_layanan: namaLayanan,
-          nama_sumber: trx.NAMA_SUMBER || "Orderkuota",
+          nama_sumber: trx.NAMA_SUMBER ?? "",
           nama_pelanggan: namaPelanggan.trim() || "Umum",
           nomor_tujuan: nomorTujuan.trim(),
           nominal_produk: editPreview.nominalProduk,
@@ -158,23 +183,18 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
           fee_cash: editPreview.feeCash,
           fee_saldo: editPreview.feeSaldo,
           status_bayar: statusBayar,
-          nominal_tagihan:
-            statusBayar === "BON"
-              ? Math.max(
-                  1,
-                  Number(nominalTagihan) || editPreview.suggestedTagihan,
-                )
-              : 0,
+          nominal_tagihan: statusBayar === "BON" ? numTagihan : 0,
           jatuh_tempo: statusBayar === "BON" ? jatuhTempo : "",
           catatan: catatan.trim(),
         },
         "Transaksi berhasil diperbarui.",
       );
       onClose();
-    } catch {
-      // Handled in AppContext
+    } catch (err) {
+      setError(formatErrorForUser(err));
     } finally {
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -591,7 +611,15 @@ function TransaksiEditForm({ trx, linkedBon, layananList, onClose }) {
 }
 
 export function KeuanganPage() {
-  const { snapshot, layananList, mutate, addToast } = useApp();
+  const {
+    snapshot,
+    layananList,
+    isLoading,
+    pendingIds,
+    setActiveTab,
+    mutate,
+    addToast,
+  } = useApp();
 
   const [datePreset, setDatePreset] = useState("ALL");
   const [customFrom, setCustomFrom] = useState("");
@@ -601,6 +629,7 @@ export function KeuanganPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [editTrxTarget, setEditTrxTarget] = useState(null);
+  const [editTrxBusy, setEditTrxBusy] = useState(false);
   const [editPayTarget, setEditPayTarget] = useState(null);
 
   const activeTrx = useMemo(
@@ -903,33 +932,67 @@ export function KeuanganPage() {
         <div className="pt-2 border-t border-violet-100/80 grid grid-cols-3 gap-2 text-[11px] sm:text-xs">
           <div>
             <span className="text-slate-500 block">Transaksi</span>
-            <span className="font-bold font-mono tabular-nums text-slate-800">
-              {subtotal.count} trx
-            </span>
+            {isLoading ? (
+              <div className="skeleton h-4 w-14 mt-1" />
+            ) : (
+              <span className="font-bold font-mono tabular-nums text-slate-800">
+                {subtotal.count} trx
+              </span>
+            )}
           </div>
           <div>
             <span className="text-slate-500 block">Total Omzet</span>
-            <span className="font-bold font-mono tabular-nums text-violet-700">
-              {formatRupiah(subtotal.omzet)}
-            </span>
+            {isLoading ? (
+              <div className="skeleton h-4 w-20 mt-1" />
+            ) : (
+              <span className="font-bold font-mono tabular-nums text-violet-700">
+                {formatRupiah(subtotal.omzet)}
+              </span>
+            )}
           </div>
           <div className="text-right">
             <span className="text-slate-500 block">Total Fee</span>
-            <span className="font-bold font-mono tabular-nums text-emerald-700">
-              +{formatRupiah(subtotal.fee)}
-            </span>
+            {isLoading ? (
+              <div className="skeleton h-4 w-16 mt-1 ml-auto" />
+            ) : (
+              <span className="font-bold font-mono tabular-nums text-emerald-700">
+                +{formatRupiah(subtotal.fee)}
+              </span>
+            )}
           </div>
         </div>
       </GlassCard>
 
       {/* Date-Grouped Clean Responsive Tables */}
-      {groupedByDate.length === 0 ? (
-        <GlassCard>
-          <p className="text-center text-xs sm:text-sm text-slate-500 py-8">
+      {isLoading ? (
+        <div className="space-y-3">
+          {[1, 2].map((idx) => (
+            <GlassCard key={idx} className="space-y-2.5">
+              <div className="flex justify-between items-center">
+                <div className="skeleton h-4 w-36" />
+                <div className="skeleton h-4 w-20" />
+              </div>
+              <div className="skeleton h-10 w-full" />
+              <div className="skeleton h-10 w-full" />
+            </GlassCard>
+          ))}
+        </div>
+      ) : groupedByDate.length === 0 ? (
+        <GlassCard className="text-center py-8 space-y-2.5">
+          <p className="text-xs sm:text-sm text-slate-500">
             {searchQuery || datePreset !== "ALL"
               ? "Tidak ada transaksi yang cocok dengan filter."
               : "Belum ada transaksi yang tercatat."}
           </p>
+          {!searchQuery && datePreset === "ALL" && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("transaksi")}
+              className="btn-primary text-xs"
+            >
+              Catat Transaksi Pertama
+            </button>
+          )}
         </GlassCard>
       ) : (
         groupedByDate.map((group) => (
@@ -994,6 +1057,12 @@ export function KeuanganPage() {
                               <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200/80">
                                 BAYAR BON
                               </span>
+                              {(pendingIds?.has(entry.ID_PEMBAYARAN) ||
+                                pendingIds?.has(entry.ID_MUTASI)) && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
+                                  Menunggu Sync
+                                </span>
+                              )}
                             </div>
                             {subParts.length > 0 && (
                               <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 line-clamp-1">
@@ -1077,6 +1146,11 @@ export function KeuanganPage() {
                             {t.STATUS_BAYAR === "BON" && (
                               <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
                                 BON
+                              </span>
+                            )}
+                            {pendingIds?.has(t.ID_TRANSAKSI) && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">
+                                Menunggu Sync
                               </span>
                             )}
                           </div>
@@ -1229,7 +1303,8 @@ export function KeuanganPage() {
 
       <Modal
         open={Boolean(editTrxTarget)}
-        onClose={() => setEditTrxTarget(null)}
+        onClose={() => !editTrxBusy && setEditTrxTarget(null)}
+        preventClose={editTrxBusy}
         maxWidth="max-w-md"
         ariaLabelledBy="edit-trx-title"
       >
@@ -1245,6 +1320,7 @@ export function KeuanganPage() {
             }
             layananList={layananList}
             onClose={() => setEditTrxTarget(null)}
+            onBusyChange={setEditTrxBusy}
           />
         )}
       </Modal>

@@ -46,7 +46,7 @@ export function SyncQueueDrawer({ open, onClose }) {
             </h2>
             <p className="text-xs text-slate-500">
               {isOnline
-                ? "Perangkat online — siap mengirim antrean ke Google Sheets."
+                ? "Perangkat online — siap mengirim antrean ke Supabase Cloud."
                 : "Perangkat offline — data aman di IndexedDB."}
             </p>
           </div>

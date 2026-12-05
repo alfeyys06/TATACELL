@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component {
               Terjadi Gangguan Tampilan
             </h1>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Data Anda di Google Sheets tetap aman. Muat ulang halaman atau
+              Data Anda di Supabase Cloud tetap aman. Muat ulang halaman atau
               reset cache lokal browser jika tampilan belum pulih.
             </p>
           </div>

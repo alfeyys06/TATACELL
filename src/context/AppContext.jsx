@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyOptimisticMutation,
   clearLocalCache,
   clearSyncQueue,
   deleteSyncItem,
   enqueueSyncItem,
+  extractPendingEntityIds,
   getCachedSnapshot,
   getSyncQueueItems,
   partitionBatchSyncResults,
@@ -14,13 +15,15 @@ import {
 import {
   addBon,
   ApiError,
+  bootstrap as bootstrapApi,
   bulkSoftDelete as bulkSoftDeleteApi,
-  callAppsScript,
+  dispatchAction,
   getEnvDiagnostics,
   purgeAllBon as purgeAllBonApi,
   resetAllData as resetAllDataApi,
   syncBatch,
 } from "../services/api.js";
+import { formatErrorForUser } from "../utils/errorMapper.js";
 import { createEmptySnapshot, DEFAULT_MASTER } from "../utils/schema.js";
 import { AppContext } from "./appContextObj.js";
 
@@ -45,7 +48,7 @@ function normalizeBootstrapData(raw) {
   };
 }
 
-export function AppProvider({ children }) {
+export function AppProvider({ children, authUser = null, onLogout = null }) {
   const [snapshot, setSnapshot] = useState(createEmptySnapshot);
   const [syncQueue, setSyncQueue] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -90,15 +93,24 @@ export function AppProvider({ children }) {
   }, []);
 
   const fetchBootstrap = useCallback(
-    async ({ silent = false } = {}) => {
+    async ({ silent = false, force = false } = {}) => {
       if (!envDiagnostics.isConfigured) return false;
       if (!navigator.onLine) {
         setBootstrapFallback(true);
         return false;
       }
+      if (!force && syncingRef.current) return false;
+      if (!force) {
+        const queued = await getSyncQueueItems();
+        if (queued.some((q) => q.status === "pending")) {
+          // WHY: Drain pending offline queue first so server snapshot never overwrites unsynced local changes.
+          return false;
+        }
+      }
+
       const epochStart = mutatingEpochRef.current;
       try {
-        const res = await callAppsScript("bootstrap", { limit: 100 });
+        const res = await bootstrapApi(500);
         setServerIssue(null);
         setBootstrapFallback(false);
         // WHY: Ignore stale bootstrap snapshots if a local mutation ran while bootstrap was in flight.
@@ -118,7 +130,7 @@ export function AppProvider({ children }) {
         setBootstrapFallback(true);
         recordServerIssue(err);
         if (!silent) {
-          addToast("error", err.message);
+          addToast("error", formatErrorForUser(err));
         }
         return false;
       }
@@ -137,7 +149,7 @@ export function AppProvider({ children }) {
         return { synced: 0, failed: 0 };
       }
       if (!envDiagnostics.isConfigured) {
-        addToast("warning", "Konfigurasi .env Apps Script belum diisi.");
+        addToast("warning", "Konfigurasi .env Supabase belum diisi.");
         return { synced: 0, failed: 0 };
       }
 
@@ -175,26 +187,48 @@ export function AppProvider({ children }) {
                   data: item.payload,
                 })),
               );
-              const results = Array.isArray(res?.results)
+              const rawResults = Array.isArray(res?.results)
                 ? res.results
                 : Array.isArray(res?.data?.results)
                   ? res.data.results
                   : [];
               const { succeededIds, failedItems } = partitionBatchSyncResults(
-                chunk,
-                results,
+                chunk.slice(0, rawResults.length),
+                rawResults,
               );
 
               for (const id of succeededIds) {
                 await deleteSyncItem(id);
                 synced++;
               }
-              for (const f of failedItems) {
-                await updateSyncItem(f.id, {
-                  status: "failed",
-                  lastError: f.error,
-                });
-                failed++;
+              let netErrReached = false;
+              for (let idx = 0; idx < failedItems.length; idx++) {
+                const f = failedItems[idx];
+                const rawEntry = rawResults.find(
+                  (r, rIdx) => !r?.ok && chunk[rIdx]?.id === f.id,
+                );
+                if (rawEntry?.isNetworkError) {
+                  netErrReached = true;
+                  await updateSyncItem(f.id, {
+                    status: "pending",
+                    lastError: f.error,
+                  });
+                } else {
+                  await updateSyncItem(f.id, {
+                    status: "failed",
+                    lastError: f.error,
+                  });
+                  failed++;
+                }
+              }
+              if (netErrReached) {
+                for (let k = rawResults.length; k < chunk.length; k++) {
+                  await updateSyncItem(chunk[k].id, {
+                    status: "pending",
+                    lastError: "Koneksi terputus saat sinkronisasi batch.",
+                  });
+                }
+                break;
               }
               mergeRingkasan(res?.ringkasan);
             } catch (err) {
@@ -220,7 +254,7 @@ export function AppProvider({ children }) {
         } else {
           for (const item of targets) {
             try {
-              const res = await callAppsScript(item.action, item.payload);
+              const res = await dispatchAction(item.action, item.payload);
               await deleteSyncItem(item.id);
               synced++;
               mergeRingkasan(res?.ringkasan);
@@ -245,10 +279,10 @@ export function AppProvider({ children }) {
 
         await refreshQueue();
         if (synced > 0) {
-          await fetchBootstrap({ silent: true });
+          await fetchBootstrap({ silent: true, force: true });
           addToast(
             "success",
-            `${synced} item antrean berhasil disinkronkan ke Google Sheets.`,
+            `${synced} item antrean berhasil disinkronkan ke Supabase Cloud.`,
           );
         } else if (failed > 0) {
           addToast(
@@ -270,6 +304,25 @@ export function AppProvider({ children }) {
       fetchBootstrap,
       recordServerIssue,
     ],
+  );
+
+  const syncAndReconcile = useCallback(
+    async ({ silent = true } = {}) => {
+      if (
+        syncingRef.current ||
+        !navigator.onLine ||
+        !envDiagnostics.isConfigured
+      ) {
+        return;
+      }
+      const queue = await getSyncQueueItems();
+      if (queue.some((q) => q.status === "pending")) {
+        await processSyncQueue();
+      } else {
+        await fetchBootstrap({ silent });
+      }
+    },
+    [envDiagnostics.isConfigured, processSyncQueue, fetchBootstrap],
   );
 
   const mutate = useCallback(
@@ -303,7 +356,7 @@ export function AppProvider({ children }) {
               ? await bulkSoftDeleteApi(payload.sheet, payload)
               : action === "purge_all_bon"
                 ? await purgeAllBonApi()
-                : await callAppsScript(action, payload);
+                : await dispatchAction(action, payload);
         setServerIssue(null);
         setSnapshot((prev) => {
           const nextSnap = applyOptimisticMutation(prev, action, payload);
@@ -327,7 +380,7 @@ export function AppProvider({ children }) {
           return { ok: true, offline: true };
         }
         recordServerIssue(err);
-        addToast("error", err.message);
+        addToast("error", formatErrorForUser(err));
         throw err;
       }
     },
@@ -405,7 +458,7 @@ export function AppProvider({ children }) {
             offlineMode = true;
           } else {
             recordServerIssue(err);
-            addToast("error", err.message);
+            addToast("error", formatErrorForUser(err));
             throw err;
           }
         }
@@ -441,7 +494,7 @@ export function AppProvider({ children }) {
     [envDiagnostics.isConfigured, addToast, refreshQueue, recordServerIssue],
   );
 
-  // Initial Stale-While-Revalidate Boot
+  // Initial Stale-While-Revalidate Boot (keeps skeleton on empty first load until bootstrap resolves)
   useEffect(() => {
     let active = true;
     (async () => {
@@ -451,9 +504,20 @@ export function AppProvider({ children }) {
           getSyncQueueItems(),
         ]);
         if (!active) return;
+        const hasCachedData =
+          (cached.transaksi?.length || 0) > 0 ||
+          (cached.mutasi_kas?.length || 0) > 0 ||
+          (cached.bon?.length || 0) > 0;
         setSnapshot(cached);
         setSyncQueue(queue);
-        setIsLoading(false);
+
+        if (
+          !envDiagnostics.isConfigured ||
+          !navigator.onLine ||
+          hasCachedData
+        ) {
+          setIsLoading(false);
+        }
 
         if (envDiagnostics.isConfigured) {
           if (!navigator.onLine) {
@@ -466,9 +530,13 @@ export function AppProvider({ children }) {
         }
       } catch (err) {
         if (active) {
-          setIsLoading(false);
-          addToast("error", `Gagal membaca IndexedDB: ${err.message}`);
+          addToast(
+            "error",
+            `Gagal membaca IndexedDB: ${formatErrorForUser(err)}`,
+          );
         }
+      } finally {
+        if (active) setIsLoading(false);
       }
     })();
     return () => {
@@ -476,13 +544,12 @@ export function AppProvider({ children }) {
     };
   }, [envDiagnostics.isConfigured, fetchBootstrap, processSyncQueue, addToast]);
 
-  // Online / Offline listeners + auto-sync on reconnect
+  // Online / Offline / Visibility listeners + mutex-guarded FIFO reconcile
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
       addToast("success", "Koneksi internet kembali aktif.");
-      processSyncQueue();
-      fetchBootstrap({ silent: true });
+      syncAndReconcile({ silent: true });
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -492,14 +559,26 @@ export function AppProvider({ children }) {
         "Mode offline aktif. Transaksi tetap tersimpan lokal.",
       );
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        syncAndReconcile({ silent: true });
+      }
+    };
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [addToast, fetchBootstrap, processSyncQueue]);
+  }, [addToast, syncAndReconcile]);
+
+  const pendingIds = useMemo(
+    () => extractPendingEntityIds(syncQueue),
+    [syncQueue],
+  );
 
   const master = snapshot.master || DEFAULT_MASTER;
   const layananList = master.filter(
@@ -516,6 +595,7 @@ export function AppProvider({ children }) {
         layananList,
         sumberList,
         syncQueue,
+        pendingIds,
         isLoading,
         isSyncing,
         isOnline,
@@ -525,6 +605,8 @@ export function AppProvider({ children }) {
         addToast,
         dismissToast,
         envDiagnostics,
+        authUser,
+        logout: onLogout,
         serverIssue,
         serverAuthError:
           serverIssue?.type === "auth" ? serverIssue.message : "",
@@ -535,6 +617,7 @@ export function AppProvider({ children }) {
         purgeAllBon,
         resetAllData,
         fetchBootstrap,
+        syncAndReconcile,
         processSyncQueue,
         retryQueueItem,
         removeQueueItem,

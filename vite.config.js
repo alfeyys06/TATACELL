@@ -20,7 +20,7 @@ export default defineConfig({
         name: "Tata Cell POS & Pembukuan Konter",
         short_name: "Tata Cell POS",
         description:
-          "Aplikasi Kasir & Pembukuan Konter Offline-First dengan Sinkronisasi Google Sheets",
+          "Aplikasi Kasir & Pembukuan Konter Offline-First dengan Sinkronisasi Supabase Cloud",
         lang: "id",
         theme_color: "#7c3aed",
         background_color: "#faf8ff",
@@ -48,4 +48,20 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "vendor-supabase", test: /@supabase/ },
+            {
+              name: "vendor-react",
+              test: /[\\/]node_modules[\\/](react|react-dom)[\\/]/,
+            },
+            { name: "vendor-dexie", test: /[\\/]node_modules[\\/]dexie[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 });
