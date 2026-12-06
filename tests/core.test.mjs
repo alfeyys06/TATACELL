@@ -5,9 +5,12 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import {
   buildDeterministicBonId,
+  computeReconciliationDiff,
   computeTransactionAccounting,
   findPotentialDuplicateTransaction,
   getTransactionDelta,
+  getTransactionFlowWarning,
+  inferDefaultFlow,
   recomputeRingkasanFromLists,
 } from '../src/utils/transactionMath.js';
 import { formatErrorForUser, mapError } from '../src/utils/errorMapper.js';
@@ -39,14 +42,18 @@ import {
 } from '../src/utils/format.js';
 import {
   buildLocalTimestamp,
+  extractMonthKeys,
   extractTime,
   extractTimeHHMM,
   formatDateHeaderID,
+  formatMonthLabelID,
   getDueDateStatus,
   getNowTimestamp,
   getTodayDateKey,
   isDateKeyInRange,
+  matchesMonthFilter,
   toDateKey,
+  toMonthKey,
 } from '../src/utils/dateUtils.js';
 
 // WHY: Pin WIB so ISO-UTC conversion assertions are deterministic on any CI machine.
@@ -1410,4 +1417,130 @@ test('Anti-Duplication: deterministic id_bon, dedupeSnapshot PK cleanup & syncQu
     resolveSyncQueueUpsert(queue, 'add_transaksi', { id_transaksi: 'TRX-2' }),
     { mode: 'insert' },
   );
+});
+
+test('Cash-flow direction guard & CUSTOM imbalance warnings', () => {
+  assert.equal(inferDefaultFlow('Setor Tunai'), 'MASUK_SALDO');
+  assert.equal(inferDefaultFlow('Tarik Tunai (Tartun)'), 'MASUK_SALDO');
+  assert.equal(inferDefaultFlow('Tarik PKH'), 'MASUK_SALDO');
+  assert.equal(inferDefaultFlow('Pulsa'), 'KELUAR_SALDO');
+  assert.equal(inferDefaultFlow('Transfer Bank (TF)'), 'KELUAR_SALDO');
+
+  const tartunWarn = getTransactionFlowWarning({
+    namaLayanan: 'Tarik Tunai (Tartun)',
+    arahMutasi: 'KELUAR_SALDO',
+    statusBayar: 'LUNAS',
+  });
+  assert.equal(tartunWarn?.type, 'cash_in_guard');
+
+  const setorWarn = getTransactionFlowWarning({
+    namaLayanan: 'Setor Tunai',
+    arahMutasi: 'KELUAR_SALDO',
+    statusBayar: 'LUNAS',
+  });
+  assert.equal(setorWarn?.type, 'cash_in_guard');
+
+  assert.equal(
+    getTransactionFlowWarning({
+      namaLayanan: 'Tarik PKH',
+      arahMutasi: 'MASUK_SALDO',
+      statusBayar: 'LUNAS',
+    }),
+    null,
+  );
+
+  const customWarn = getTransactionFlowWarning({
+    namaLayanan: 'Transfer Bank (TF)',
+    arahMutasi: 'CUSTOM',
+    statusBayar: 'LUNAS',
+    mutasiCash: 50000,
+    mutasiSaldo: -40000,
+  });
+  assert.equal(customWarn?.type, 'custom_imbalance');
+  assert.equal(customWarn?.diff, 10000);
+
+  assert.equal(
+    getTransactionFlowWarning({
+      namaLayanan: 'Transfer Bank (TF)',
+      arahMutasi: 'CUSTOM',
+      statusBayar: 'LUNAS',
+      mutasiCash: 50000,
+      mutasiSaldo: -50000,
+    }),
+    null,
+  );
+
+  assert.equal(
+    getTransactionFlowWarning({
+      namaLayanan: 'Biaya Admin / Parkir',
+      arahMutasi: 'CUSTOM',
+      statusBayar: 'LUNAS',
+      mutasiCash: 2000,
+      mutasiSaldo: 0,
+    }),
+    null,
+  );
+
+  assert.equal(
+    getTransactionFlowWarning({
+      namaLayanan: 'Topup E-Wallet',
+      arahMutasi: 'CUSTOM',
+      statusBayar: 'BON',
+      mutasiCash: 0,
+      mutasiSaldo: -50000,
+    }),
+    null,
+  );
+});
+
+test('Cek Saldo Real reconciliation diff calculation', () => {
+  const klop = computeReconciliationDiff({
+    systemCash: 1172500,
+    systemSaldo: 3277436,
+    realCash: 1172500,
+    realSaldo: 3277436,
+  });
+  assert.equal(klop.isBalanced, true);
+  assert.equal(klop.selisihCash, 0);
+  assert.equal(klop.selisihSaldo, 0);
+  assert.equal(klop.selisihTotal, 0);
+
+  const mismatch = computeReconciliationDiff({
+    systemCash: 1172500,
+    systemSaldo: 3277436,
+    realCash: 1122500,
+    realSaldo: 3287436,
+  });
+  assert.equal(mismatch.isBalanced, false);
+  assert.equal(mismatch.selisihCash, -50000);
+  assert.equal(mismatch.selisihSaldo, 10000);
+  assert.equal(mismatch.selisihTotal, -40000);
+  assert.equal(mismatch.systemTotal, 4449936);
+  assert.equal(mismatch.realTotal, 4409936);
+});
+
+test('Month filter helpers and SQL CHECK constraints presence', () => {
+  assert.equal(toMonthKey('2026-12-07 08:30:00'), '2026-12');
+  assert.equal(formatMonthLabelID('2026-12'), 'Desember 2026');
+  assert.equal(formatMonthLabelID('2026-11'), 'November 2026');
+
+  const months = extractMonthKeys([
+    { TIMESTAMP: '2026-10-15 09:00:00' },
+    { TIMESTAMP: '2026-12-01 00:15:00' },
+    { TIMESTAMP: '2026-11-28 23:50:00' },
+    { TIMESTAMP: '2026-12-07 10:00:00' },
+  ]);
+  assert.deepEqual(months, ['2026-12', '2026-11', '2026-10']);
+
+  assert.equal(matchesMonthFilter('2026-11-28 23:50:00', 'ALL'), true);
+  assert.equal(matchesMonthFilter('2026-11-28 23:50:00', '2026-11'), true);
+  assert.equal(matchesMonthFilter('2026-11-28 23:50:00', '2026-12'), false);
+
+  const sql = fs.readFileSync(
+    path.resolve('supabase/migrations/001_tatacell_schema.sql'),
+    'utf8',
+  );
+  assert.match(sql, /chk_transaksi_status_bayar/);
+  assert.match(sql, /chk_transaksi_non_negative/);
+  assert.match(sql, /chk_transaksi_ts_format/);
 });

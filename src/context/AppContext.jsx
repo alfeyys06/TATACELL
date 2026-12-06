@@ -61,10 +61,13 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
   const [toasts, setToasts] = useState([]);
   const [serverIssue, setServerIssue] = useState(null);
   const [bootstrapFallback, setBootstrapFallback] = useState(false);
+  const [isFullArchiveLoaded, setIsFullArchiveLoaded] = useState(false);
+  const [isLoadingArchive, setIsLoadingArchive] = useState(false);
 
   const envDiagnostics = getEnvDiagnostics();
   const syncingRef = useRef(false);
   const mutatingEpochRef = useRef(0);
+  const fullArchiveRef = useRef(false);
 
   const recordServerIssue = useCallback((err) => {
     if (!(err instanceof ApiError)) return;
@@ -111,7 +114,7 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
 
       const epochStart = mutatingEpochRef.current;
       try {
-        const res = await bootstrapApi(500);
+        const res = await bootstrapApi(fullArchiveRef.current ? 0 : 500);
         setServerIssue(null);
         setBootstrapFallback(false);
         // WHY: Ignore stale bootstrap snapshots if a local mutation ran while bootstrap was in flight.
@@ -138,6 +141,46 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
     },
     [envDiagnostics.isConfigured, addToast, recordServerIssue],
   );
+
+  const loadFullArchive = useCallback(async () => {
+    if (!envDiagnostics.isConfigured) return false;
+    if (!navigator.onLine) {
+      addToast(
+        "warning",
+        "Perangkat sedang offline. Sambungkan internet untuk memuat semua arsip.",
+      );
+      return false;
+    }
+    if (syncingRef.current) return false;
+
+    setIsLoadingArchive(true);
+    const epochStart = mutatingEpochRef.current;
+    try {
+      const res = await bootstrapApi(0);
+      setServerIssue(null);
+      setBootstrapFallback(false);
+      if (epochStart !== mutatingEpochRef.current) return true;
+
+      let fresh = normalizeBootstrapData(res);
+      const pendingItems = await getSyncQueueItems();
+      for (const item of pendingItems) {
+        fresh = applyOptimisticMutation(fresh, item.action, item.payload);
+      }
+
+      setSnapshot(fresh);
+      await saveCachedSnapshot(fresh);
+      fullArchiveRef.current = true;
+      setIsFullArchiveLoaded(true);
+      addToast("success", "Seluruh arsip transaksi berhasil dimuat.");
+      return true;
+    } catch (err) {
+      recordServerIssue(err);
+      addToast("error", formatErrorForUser(err));
+      return false;
+    } finally {
+      setIsLoadingArchive(false);
+    }
+  }, [envDiagnostics.isConfigured, addToast, recordServerIssue]);
 
   const processSyncQueue = useCallback(
     async (onlyItemId = null) => {
@@ -409,6 +452,8 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
 
   const resetLocalCache = useCallback(async () => {
     await clearLocalCache();
+    fullArchiveRef.current = false;
+    setIsFullArchiveLoaded(false);
     setSnapshot(createEmptySnapshot());
     addToast("success", "Cache lokal berhasil direset.");
     await fetchBootstrap({ silent: true });
@@ -479,6 +524,8 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
         return nextSnap;
       });
       if (nextSnap) await saveCachedSnapshot(nextSnap);
+      fullArchiveRef.current = false;
+      setIsFullArchiveLoaded(false);
       await clearSyncQueue();
       await refreshQueue();
 
@@ -618,6 +665,9 @@ export function AppProvider({ children, authUser = null, onLogout = null }) {
         purgeAllBon,
         resetAllData,
         fetchBootstrap,
+        isFullArchiveLoaded,
+        isLoadingArchive,
+        loadFullArchive,
         syncAndReconcile,
         processSyncQueue,
         retryQueueItem,

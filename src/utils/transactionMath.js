@@ -22,11 +22,88 @@ export const TRANSACTION_FLOWS = [
   { id: "CUSTOM", label: "Custom Manual", short: "Manual" },
 ];
 
+export function isCashOutToSaldoService(serviceName = "") {
+  return /tarik tunai|tartun|pkh|setor tunai/i.test(String(serviceName || ""));
+}
+
 export function inferDefaultFlow(serviceName = "") {
-  if (/tarik tunai|tartun|pkh/i.test(String(serviceName))) {
-    return "MASUK_SALDO";
+  return isCashOutToSaldoService(serviceName) ? "MASUK_SALDO" : "KELUAR_SALDO";
+}
+
+/**
+ * Warn against accidental inverted cash-flow directions or unbalanced CUSTOM principal inputs.
+ */
+export function getTransactionFlowWarning({
+  namaLayanan = "",
+  arahMutasi = "KELUAR_SALDO",
+  statusBayar = "LUNAS",
+  mutasiCash = 0,
+  mutasiSaldo = 0,
+} = {}) {
+  const arah = String(arahMutasi || "KELUAR_SALDO")
+    .trim()
+    .toUpperCase();
+  const status = String(statusBayar || "LUNAS")
+    .trim()
+    .toUpperCase();
+
+  if (isCashOutToSaldoService(namaLayanan) && arah === "KELUAR_SALDO") {
+    return {
+      type: "cash_in_guard",
+      message:
+        "Perhatian: Mode Cash Masuk / Saldo Keluar untuk layanan ini hanya digunakan untuk tarik tunai pribadi dari ATM ke laci. Pastikan bukan transaksi pelanggan biasa.",
+      diff: 0,
+    };
   }
-  return "KELUAR_SALDO";
+
+  if (
+    arah === "CUSTOM" &&
+    status === "LUNAS" &&
+    !/admin|parkir/i.test(String(namaLayanan || ""))
+  ) {
+    const c = toSafeNumber(mutasiCash);
+    const s = toSafeNumber(mutasiSaldo);
+    const diff = c + s;
+    if ((c !== 0 || s !== 0) && diff !== 0) {
+      return {
+        type: "custom_imbalance",
+        message:
+          "Mutasi Cash dan Saldo mode Custom tidak seimbang (jumlah pokok ≠ 0). Pastikan tanda (+/-) dan nominal sudah benar sebelum menyimpan.",
+        diff,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Compute real vs system balance reconciliation difference.
+ */
+export function computeReconciliationDiff({
+  systemCash = 0,
+  systemSaldo = 0,
+  realCash = 0,
+  realSaldo = 0,
+} = {}) {
+  const sCash = toSafeNumber(systemCash);
+  const sSaldo = toSafeNumber(systemSaldo);
+  const rCash = toSafeNumber(realCash);
+  const rSaldo = toSafeNumber(realSaldo);
+  const selisihCash = rCash - sCash;
+  const selisihSaldo = rSaldo - sSaldo;
+  return {
+    systemCash: sCash,
+    systemSaldo: sSaldo,
+    systemTotal: sCash + sSaldo,
+    realCash: rCash,
+    realSaldo: rSaldo,
+    realTotal: rCash + rSaldo,
+    selisihCash,
+    selisihSaldo,
+    selisihTotal: selisihCash + selisihSaldo,
+    isBalanced: selisihCash === 0 && selisihSaldo === 0,
+  };
 }
 
 /**

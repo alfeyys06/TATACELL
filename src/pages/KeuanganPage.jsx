@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   Check,
+  CheckCircle2,
   Pencil,
   ReceiptText,
   Search,
@@ -21,13 +23,16 @@ import {
 } from "../utils/format.js";
 import {
   buildLocalTimestamp,
+  extractMonthKeys,
   extractTime,
   extractTimeHHMM,
   formatDateHeaderID,
   formatDateTime,
+  formatMonthLabelID,
   getDateRangeBounds,
   getTodayDateKey,
   isDateKeyInRange,
+  matchesMonthFilter,
   toDateKey,
 } from "../utils/dateUtils.js";
 import { formatErrorForUser } from "../utils/errorMapper.js";
@@ -616,12 +621,16 @@ export function KeuanganPage() {
     layananList,
     isLoading,
     pendingIds,
+    isFullArchiveLoaded,
+    isLoadingArchive,
+    loadFullArchive,
     setActiveTab,
     mutate,
     addToast,
   } = useApp();
 
   const [datePreset, setDatePreset] = useState("ALL");
+  const [selectedMonth, setSelectedMonth] = useState("ALL");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -699,6 +708,11 @@ export function KeuanganPage() {
     return items;
   }, [snapshot.pembayaran_bon, snapshot.mutasi_kas, bonMap]);
 
+  const availableMonths = useMemo(
+    () => extractMonthKeys([...activeTrx, ...activePayBonItems]),
+    [activeTrx, activePayBonItems],
+  );
+
   const dateBounds = useMemo(
     () => getDateRangeBounds(datePreset, customFrom, customTo),
     [datePreset, customFrom, customTo],
@@ -709,6 +723,9 @@ export function KeuanganPage() {
     const list = [];
 
     for (const t of activeTrx) {
+      if (!matchesMonthFilter(t.TIMESTAMP, selectedMonth)) {
+        continue;
+      }
       if (
         datePreset !== "ALL" &&
         !isDateKeyInRange(toDateKey(t.TIMESTAMP), dateBounds)
@@ -740,6 +757,9 @@ export function KeuanganPage() {
     }
 
     for (const p of activePayBonItems) {
+      if (!matchesMonthFilter(p.TIMESTAMP, selectedMonth)) {
+        continue;
+      }
       if (
         datePreset !== "ALL" &&
         !isDateKeyInRange(toDateKey(p.TIMESTAMP), dateBounds)
@@ -762,7 +782,14 @@ export function KeuanganPage() {
     return list.sort((a, b) =>
       String(b.TIMESTAMP || "").localeCompare(String(a.TIMESTAMP || "")),
     );
-  }, [activeTrx, activePayBonItems, datePreset, dateBounds, searchQuery]);
+  }, [
+    activeTrx,
+    activePayBonItems,
+    selectedMonth,
+    datePreset,
+    dateBounds,
+    searchQuery,
+  ]);
 
   const subtotal = useMemo(() => {
     let count = 0;
@@ -928,6 +955,51 @@ export function KeuanganPage() {
           onFromChange={setCustomFrom}
           onToChange={setCustomTo}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Filter bulan"
+              className="glass-input h-8 py-1 text-xs w-auto min-w-[155px]"
+            >
+              <option value="ALL">Semua Bulan</option>
+              {availableMonths.map((mk) => (
+                <option key={mk} value={mk}>
+                  {formatMonthLabelID(mk)}
+                </option>
+              ))}
+            </select>
+            {!isFullArchiveLoaded && activeTrx.length >= 450 && (
+              <span className="text-[10px] text-amber-700 font-medium hidden sm:inline">
+                Maks. 500 trx terbaru
+              </span>
+            )}
+          </div>
+
+          {isFullArchiveLoaded ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Arsip Penuh Dimuat
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={isLoadingArchive}
+              onClick={() => loadFullArchive()}
+              className="btn-secondary h-8 px-2.5 text-[11px] shrink-0"
+            >
+              <Archive
+                className="w-3.5 h-3.5 text-violet-600"
+                aria-hidden="true"
+              />
+              <span>
+                {isLoadingArchive ? "Memuat Arsip..." : "Muat Semua Arsip"}
+              </span>
+            </button>
+          )}
+        </div>
 
         <div className="pt-2 border-t border-violet-100/80 grid grid-cols-3 gap-2 text-[11px] sm:text-xs">
           <div>

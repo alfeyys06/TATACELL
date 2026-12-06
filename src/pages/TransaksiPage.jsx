@@ -23,6 +23,7 @@ import {
   buildDeterministicBonId,
   computeTransactionAccounting,
   findPotentialDuplicateTransaction,
+  getTransactionFlowWarning,
   inferDefaultFlow,
   toSafeNumber,
   TRANSACTION_FLOWS,
@@ -147,6 +148,24 @@ export function TransaksiPage() {
       customCash,
       customSaldo,
       statusBayar,
+    ],
+  );
+
+  const flowWarning = useMemo(
+    () =>
+      getTransactionFlowWarning({
+        namaLayanan,
+        arahMutasi,
+        statusBayar,
+        mutasiCash: accounting.mutasiCash,
+        mutasiSaldo: accounting.mutasiSaldo,
+      }),
+    [
+      namaLayanan,
+      arahMutasi,
+      statusBayar,
+      accounting.mutasiCash,
+      accounting.mutasiSaldo,
     ],
   );
 
@@ -515,6 +534,26 @@ export function TransaksiPage() {
                     placeholder="-49220 atau 100000"
                     className="glass-input font-mono tabular-nums"
                   />
+                </div>
+              </div>
+            )}
+
+            {flowWarning && (
+              <div
+                role="alert"
+                className="bg-amber-50/95 border border-amber-300 text-amber-900 rounded-xl px-2.5 py-2 text-[11px] flex items-start gap-2 animate-fade-in-up"
+              >
+                <AlertTriangle
+                  className="w-4 h-4 text-amber-600 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 leading-relaxed">
+                  <p>{flowWarning.message}</p>
+                  {flowWarning.type === "custom_imbalance" && (
+                    <p className="font-mono tabular-nums font-bold mt-0.5">
+                      Selisih pokok: {formatSigned(flowWarning.diff)}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

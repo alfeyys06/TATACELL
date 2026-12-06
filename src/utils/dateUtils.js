@@ -166,3 +166,39 @@ export function backupFileTimestamp() {
   const { date, time } = fromDate(new Date());
   return `${date.replace(/-/g, "")}_${time.slice(0, 5).replace(":", "")}`;
 }
+
+export function toMonthKey(val) {
+  const key = toDateKey(val);
+  return key ? key.slice(0, 7) : "";
+}
+
+export function formatMonthLabelID(monthKey) {
+  const m = String(monthKey || "")
+    .trim()
+    .match(/^(\d{4})-(\d{2})$/);
+  if (!m) return monthKey || "-";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, 15, 12, 0, 0);
+  if (Number.isNaN(d.getTime())) return monthKey;
+  return new Intl.DateTimeFormat("id-ID", {
+    month: "long",
+    year: "numeric",
+  }).format(d);
+}
+
+export function extractMonthKeys(items = []) {
+  const set = new Set();
+  for (const item of items) {
+    const raw =
+      item && typeof item === "object"
+        ? (item.TIMESTAMP ?? item.timestamp)
+        : item;
+    const mk = toMonthKey(raw);
+    if (mk) set.add(mk);
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+export function matchesMonthFilter(val, selectedMonth = "ALL") {
+  if (!selectedMonth || selectedMonth === "ALL") return true;
+  return toMonthKey(val) === selectedMonth;
+}

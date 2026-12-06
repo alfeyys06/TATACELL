@@ -37,8 +37,41 @@ CREATE TABLE IF NOT EXISTS public.transaksi (
   status_bayar   TEXT NOT NULL DEFAULT 'LUNAS',
   id_bon         TEXT NOT NULL DEFAULT '',
   catatan        TEXT NOT NULL DEFAULT '',
-  dihapus        BOOLEAN NOT NULL DEFAULT FALSE
+  dihapus        BOOLEAN NOT NULL DEFAULT FALSE,
+  CONSTRAINT chk_transaksi_status_bayar CHECK (status_bayar IN ('LUNAS', 'BON')),
+  CONSTRAINT chk_transaksi_non_negative CHECK (nominal_produk >= 0 AND fee_cash >= 0 AND fee_saldo >= 0),
+  CONSTRAINT chk_transaksi_ts_format CHECK ("timestamp" ~ '^\d{4}-\d{2}-\d{2}')
 );
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.transaksi'::regclass
+      AND conname = 'chk_transaksi_status_bayar'
+  ) THEN
+    ALTER TABLE public.transaksi
+      ADD CONSTRAINT chk_transaksi_status_bayar CHECK (status_bayar IN ('LUNAS', 'BON'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.transaksi'::regclass
+      AND conname = 'chk_transaksi_non_negative'
+  ) THEN
+    ALTER TABLE public.transaksi
+      ADD CONSTRAINT chk_transaksi_non_negative CHECK (nominal_produk >= 0 AND fee_cash >= 0 AND fee_saldo >= 0);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.transaksi'::regclass
+      AND conname = 'chk_transaksi_ts_format'
+  ) THEN
+    ALTER TABLE public.transaksi
+      ADD CONSTRAINT chk_transaksi_ts_format CHECK ("timestamp" ~ '^\d{4}-\d{2}-\d{2}');
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.mutasi_kas (
   id_mutasi       TEXT PRIMARY KEY,
