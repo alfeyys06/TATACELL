@@ -33,7 +33,7 @@
     "autoprefixer": "^10.7.1",
     "eslint-config-prettier": "^10.1.9",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
+    "lint-staged": "^17.7.0",
     "oxlint": "^1.94.0",
     "postcss": "^8.5.34",
     "prettier": "^3.10.1",
