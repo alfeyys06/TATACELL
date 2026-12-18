@@ -74,7 +74,7 @@ export function NomorPickerModal({ open, onClose, nomorList, onSelect }) {
                   setQuery("");
                   onClose();
                 }}
-                className="w-full text-left p-3 rounded-xl border border-violet-100 bg-white/80 hover:bg-violet-50 hover:border-violet-300 transition-colors cursor-pointer"
+                className="w-full text-left p-3 rounded-xl border border-violet-100 bg-white clay-soft hover:bg-violet-50 hover:border-violet-300 transition-colors cursor-pointer"
               >
                 <p className="text-sm font-bold text-slate-800">
                   {item.NAMA_PEMILIK}

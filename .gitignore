@@ -45,3 +45,5 @@ Thumbs.db
 .env.local
 graphify-out/
 .agents/**
+# Local Netlify folder
+.netlify

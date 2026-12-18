@@ -33,7 +33,7 @@ export function Modal({
   // WHY: Portal to document.body prevents transformed/backdrop-filtered ancestors from trapping position:fixed.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2E1E4A]/25 backdrop-blur-sm animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby={ariaLabelledBy}
@@ -42,7 +42,7 @@ export function Modal({
       }}
     >
       <div
-        className={`relative w-full ${maxWidth} max-h-[88vh] overflow-y-auto rounded-2xl glass-card bg-white/95 animate-scale-in`}
+        className={`relative w-full ${maxWidth} max-h-[88vh] overflow-y-auto rounded-[28px] clay-card animate-scale-in`}
       >
         {children}
       </div>

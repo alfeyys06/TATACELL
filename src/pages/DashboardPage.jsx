@@ -170,7 +170,10 @@ export function DashboardPage({ onNavigate }) {
           onClick={() => go("transaksi")}
           className="btn-primary h-auto py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs flex-col sm:flex-row gap-1 leading-tight text-center"
         >
-          <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <PlusCircle
+            className="w-7 h-7 p-1.5 rounded-xl bg-white/25 shrink-0"
+            aria-hidden="true"
+          />
           <span>Transaksi Baru</span>
         </button>
 
@@ -180,7 +183,7 @@ export function DashboardPage({ onNavigate }) {
           className="btn-secondary h-auto py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs flex-col sm:flex-row gap-1 leading-tight text-center"
         >
           <TrendingDown
-            className="w-3.5 h-3.5 text-rose-500 shrink-0"
+            className="w-7 h-7 p-1.5 clay-icon-bubble tone-rose"
             aria-hidden="true"
           />
           <span>Catat Pengeluaran</span>
@@ -192,7 +195,7 @@ export function DashboardPage({ onNavigate }) {
           className="btn-secondary h-auto py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs flex-col sm:flex-row gap-1 leading-tight text-center"
         >
           <Receipt
-            className="w-3.5 h-3.5 text-violet-600 shrink-0"
+            className="w-7 h-7 p-1.5 clay-icon-bubble tone-violet"
             aria-hidden="true"
           />
           <span>Bayar Bon</span>
@@ -204,7 +207,7 @@ export function DashboardPage({ onNavigate }) {
           className="btn-secondary h-auto py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs flex-col sm:flex-row gap-1 leading-tight text-center"
         >
           <Scale
-            className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+            className="w-7 h-7 p-1.5 clay-icon-bubble tone-mint"
             aria-hidden="true"
           />
           <span>Cek Saldo Real</span>
@@ -214,7 +217,7 @@ export function DashboardPage({ onNavigate }) {
       {/* 2. Unified Main Balance Panel */}
       <GlassCard
         padding="p-3 sm:p-4"
-        className="bg-gradient-to-br from-white/85 via-white/70 to-violet-50/70"
+        className="bg-gradient-to-br from-white via-[#FAF8FF] to-[#EDE5FF]"
       >
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
@@ -229,7 +232,7 @@ export function DashboardPage({ onNavigate }) {
               </h1>
             )}
           </div>
-          <div className="w-8 h-8 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 clay-icon-bubble tone-violet flex items-center justify-center shrink-0">
             <Wallet className="w-4 h-4" aria-hidden="true" />
           </div>
         </div>
@@ -238,7 +241,7 @@ export function DashboardPage({ onNavigate }) {
           <div className="min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
               <Banknote
-                className="w-3.5 h-3.5 text-violet-600 shrink-0"
+                className="w-6 h-6 p-1 clay-icon-bubble tone-mint"
                 aria-hidden="true"
               />
               <span>Cash Laci</span>
@@ -255,7 +258,7 @@ export function DashboardPage({ onNavigate }) {
           <div className="min-w-0 pl-3 border-l border-violet-100/80">
             <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
               <Smartphone
-                className="w-3.5 h-3.5 text-purple-600 shrink-0"
+                className="w-6 h-6 p-1 clay-icon-bubble tone-sky"
                 aria-hidden="true"
               />
               <span>Saldo Digital</span>
@@ -279,7 +282,7 @@ export function DashboardPage({ onNavigate }) {
               Fee Hari Ini
             </span>
             <Coins
-              className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+              className="w-6 h-6 p-1 clay-icon-bubble tone-mint"
               aria-hidden="true"
             />
           </div>
@@ -331,7 +334,7 @@ export function DashboardPage({ onNavigate }) {
               Pengeluaran
             </span>
             <TrendingDown
-              className="w-3.5 h-3.5 text-rose-500 shrink-0"
+              className="w-6 h-6 p-1 clay-icon-bubble tone-rose"
               aria-hidden="true"
             />
           </div>

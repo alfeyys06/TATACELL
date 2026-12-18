@@ -31,7 +31,7 @@ export function KpiCard({
   return (
     <div
       style={{ animationDelay: `${delayMs}ms` }}
-      className="glass-card p-3 sm:p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_34px_rgb(124,58,237,0.12)] animate-fade-in-up"
+      className="glass-card p-3 sm:p-4 transition-all duration-200 hover:-translate-y-0.5 animate-fade-in-up"
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0">
@@ -48,7 +48,7 @@ export function KpiCard({
         </div>
         {Icon && (
           <div
-            className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
+            className={`w-9 h-9 clay-icon-bubble border flex items-center justify-center shrink-0 ${
               toneMap[accent] || toneMap.violet
             }`}
           >

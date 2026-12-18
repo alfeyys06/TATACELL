@@ -64,7 +64,7 @@ function BonPaymentHistory({
       </button>
 
       {isOpen && (
-        <ul className="mt-1.5 rounded-lg border border-violet-200/70 bg-white/75 divide-y divide-violet-100/80">
+        <ul className="mt-1.5 rounded-lg border border-violet-200/70 bg-white clay-soft divide-y divide-violet-100/80">
           {payments.map((p) => (
             <li
               key={p.ID_PEMBAYARAN}
@@ -1406,8 +1406,8 @@ export function BonPage() {
                       onClick={() => setMetodeBayar(m.id)}
                       className={`py-2.5 px-3 rounded-xl text-xs font-bold border min-h-[44px] cursor-pointer ${
                         metodeBayar === m.id
-                          ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                          : "bg-white/80 text-slate-700 border-violet-200/80"
+                          ? "clay-active text-white border-violet-600"
+                          : "bg-white clay-soft text-slate-700 border-violet-200/80"
                       }`}
                     >
                       {m.label}
@@ -1824,7 +1824,7 @@ export function BonPage() {
               </ul>
             </div>
 
-            <div className="rounded-lg bg-white/90 border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums">
+            <div className="rounded-lg bg-white clay-soft border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums">
               <p className="font-sans text-[10px] font-bold uppercase tracking-wide text-slate-500">
                 Pratinjau Pemulihan Saldo:
               </p>

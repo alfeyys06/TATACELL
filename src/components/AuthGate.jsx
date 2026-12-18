@@ -239,7 +239,7 @@ export function AuthGate({ children }) {
           <img
             src="/logo.png"
             alt="Logo Tata Cell"
-            className="w-11 h-11 rounded-xl object-cover mx-auto border border-violet-100 shadow-sm"
+            className="w-11 h-11 rounded-2xl object-cover mx-auto clay-soft"
           />
           <p className="text-xs font-semibold text-slate-700">
             Memeriksa sesi Owner TATA CELL...
@@ -279,7 +279,7 @@ export function AuthGate({ children }) {
           <img
             src="/logo.png"
             alt="Logo Tata Cell"
-            className="w-11 h-11 rounded-xl object-cover border border-violet-100 shadow-sm shrink-0"
+            className="w-11 h-11 rounded-2xl object-cover clay-soft shrink-0"
           />
           <div>
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-800">

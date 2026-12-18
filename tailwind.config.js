@@ -3,6 +3,21 @@ export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {
+      // Plum-tinted neutral scale so every existing text-slate-*/bg-slate-* follows the clay palette.
+      colors: {
+        slate: {
+          50: "#f8f5ff",
+          100: "#f0eafc",
+          200: "#e3daf4",
+          300: "#cfc3e6",
+          400: "#9a8db5",
+          500: "#6c5a8a",
+          600: "#58477a",
+          700: "#44335f",
+          800: "#2e1e4a",
+          900: "#2e1e4a",
+        },
+      },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],

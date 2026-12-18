@@ -22,8 +22,8 @@ export default defineConfig({
         description:
           "Aplikasi Kasir & Pembukuan Konter Offline-First dengan Sinkronisasi Supabase Cloud",
         lang: "id",
-        theme_color: "#7c3aed",
-        background_color: "#faf8ff",
+        theme_color: "#8b63f6",
+        background_color: "#f5f0ff",
         display: "standalone",
         orientation: "portrait-primary",
         start_url: "/",

@@ -24,8 +24,8 @@ export function DateRangeFilter({
             onClick={() => onPresetChange(p.id)}
             className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
               preset === p.id
-                ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600 shadow-sm"
-                : "bg-white/80 text-slate-600 border-violet-200/80 hover:bg-violet-50"
+                ? "clay-active text-white border-violet-600"
+                : "bg-white clay-soft text-slate-600 border-violet-200/80 hover:bg-violet-50"
             }`}
           >
             {p.label}

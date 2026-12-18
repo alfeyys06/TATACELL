@@ -207,8 +207,8 @@ function MutasiEditForm({ mutasi, onClose, onBusyChange }) {
                 onClick={() => setJenisAset(a.id)}
                 className={`rounded-xl border h-9 text-xs font-bold cursor-pointer transition-colors ${
                   jenisAset === a.id
-                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                    : "bg-white/80 text-slate-700 border-violet-200/80"
+                    ? "clay-active text-white border-violet-600"
+                    : "bg-white clay-soft text-slate-700 border-violet-200/80"
                 }`}
               >
                 {a.label}
@@ -502,8 +502,8 @@ export function PengeluaranPage({ initialMode = "" }) {
             onClick={() => handleModeSwitch("EXPENSE")}
             className={`flex items-center justify-center gap-1.5 rounded-xl border h-9 px-2.5 text-xs font-bold cursor-pointer transition-all ${
               mode === "EXPENSE"
-                ? "bg-rose-600 text-white border-rose-600 shadow-sm"
-                : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                ? "bg-rose-600 text-white border-rose-600"
+                : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
             }`}
           >
             <ArrowDownCircle
@@ -518,8 +518,8 @@ export function PengeluaranPage({ initialMode = "" }) {
             onClick={() => handleModeSwitch("INCOME")}
             className={`flex items-center justify-center gap-1.5 rounded-xl border h-9 px-2.5 text-xs font-bold cursor-pointer transition-all ${
               mode === "INCOME"
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                ? "bg-emerald-600 text-white border-emerald-600"
+                : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
             }`}
           >
             <ArrowUpCircle
@@ -612,8 +612,8 @@ export function PengeluaranPage({ initialMode = "" }) {
                   onClick={() => setJenisAset(a.id)}
                   className={`rounded-xl border h-9 text-xs font-bold cursor-pointer transition-colors ${
                     jenisAset === a.id
-                      ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                      : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                      ? "clay-active text-white border-violet-600"
+                      : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
                   }`}
                 >
                   {a.label}
@@ -708,8 +708,8 @@ export function PengeluaranPage({ initialMode = "" }) {
               onClick={() => setHistoryFilter(tab.id)}
               className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold border cursor-pointer transition-colors ${
                 historyFilter === tab.id
-                  ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                  : "bg-white/80 text-slate-600 border-violet-200/80 hover:bg-violet-50"
+                  ? "clay-active text-white border-violet-600"
+                  : "bg-white clay-soft text-slate-600 border-violet-200/80 hover:bg-violet-50"
               }`}
             >
               {tab.label}

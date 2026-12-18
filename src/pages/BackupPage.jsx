@@ -504,7 +504,7 @@ export function BackupPage() {
             {backups.map((b) => (
               <div
                 key={b.id_backup}
-                className="flex items-center justify-between gap-2 rounded-xl border border-violet-100/80 bg-white/75 px-3 py-2"
+                className="flex items-center justify-between gap-2 rounded-xl border border-violet-100/80 bg-white clay-soft px-3 py-2"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -808,7 +808,7 @@ export function BackupPage() {
             )}
 
             {preview.validRows.length > 0 && (
-              <div className="rounded-xl border border-violet-100 bg-white/75 p-3.5 max-h-44 overflow-y-auto space-y-1.5">
+              <div className="rounded-xl border border-violet-100 bg-white clay-soft p-3.5 max-h-44 overflow-y-auto space-y-1.5">
                 <p className="text-xs font-bold text-slate-600 mb-1">
                   Contoh Baris Valid ({Math.min(5, preview.validRows.length)}{" "}
                   dari {preview.validRows.length}):
@@ -844,7 +844,7 @@ export function BackupPage() {
             </div>
             <div className="w-full h-2.5 rounded-full bg-violet-100 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-violet-600 to-purple-600 transition-all duration-200"
+                className="h-full clay-active transition-all duration-200"
                 style={{
                   width: `${progress.total ? (progress.current / progress.total) * 100 : 0}%`,
                 }}

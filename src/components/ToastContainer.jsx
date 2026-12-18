@@ -7,17 +7,17 @@ export function ToastContainer() {
 
   const styleByType = {
     success: {
-      wrap: "border-emerald-200 bg-white/90 text-emerald-900",
+      wrap: "border-white bg-[#DCF7EA] text-[#16794F]",
       icon: CheckCircle2,
       iconColor: "text-emerald-600",
     },
     warning: {
-      wrap: "border-amber-200 bg-white/90 text-amber-900",
+      wrap: "border-white bg-[#FFF0D4] text-[#A85D00]",
       icon: Info,
       iconColor: "text-amber-600",
     },
     error: {
-      wrap: "border-rose-200 bg-white/90 text-rose-900",
+      wrap: "border-white bg-[#FFE2EC] text-[#B82D5C]",
       icon: AlertCircle,
       iconColor: "text-rose-600",
     },
@@ -34,7 +34,7 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-lg backdrop-blur-xl animate-scale-in ${cfg.wrap}`}
+            className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 clay-soft animate-scale-in ${cfg.wrap}`}
           >
             <Icon
               className={`w-5 h-5 shrink-0 mt-0.5 ${cfg.iconColor}`}

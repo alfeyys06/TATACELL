@@ -2,17 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   TATA CELL — Light Violet Claymorphism (Cute & Clean)
+   Single source of truth for visual tokens. Legacy class names (glass-*, btn-*)
+   are kept as aliases so page markup/structure stays untouched.
+   ========================================================================== */
+:root {
+  --clay-bg: linear-gradient(160deg, #f5f0ff 0%, #ece4ff 55%, #e6dcff 100%);
+  --clay-surface: #faf8ff;
+  --clay-surface-solid: #ffffff;
+  --clay-text: #2e1e4a;
+  --clay-text-muted: #6c5a8a;
+  --clay-primary: #8b63f6;
+  --clay-primary-soft: #a382ff;
+  --clay-primary-hover: #7c52f2;
+
+  --tone-violet-bg: #ede5ff;
+  --tone-violet-fg: #5b35c9;
+  --tone-mint-bg: #dcf7ea;
+  --tone-mint-fg: #16794f;
+  --tone-sky-bg: #e0f0ff;
+  --tone-sky-fg: #1e6091;
+  --tone-peach-bg: #fff0d4;
+  --tone-peach-fg: #a85d00;
+  --tone-rose-bg: #ffe2ec;
+  --tone-rose-fg: #b82d5c;
+}
+
 @layer base {
   html {
-    background: linear-gradient(145deg, #faf8ff 0%, #f3efff 55%, #eef2ff 100%);
+    background: #ece4ff;
+    background-image: var(--clay-bg);
+    background-attachment: fixed;
     min-height: 100%;
-    color: #1e293b;
+    color: var(--clay-text);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
     background: transparent;
+    color: var(--clay-text);
     font-family: "Plus Jakarta Sans", system-ui, sans-serif;
   }
 
@@ -22,35 +52,229 @@
   button {
     font-family: inherit;
   }
+
+  /* Rounder, softer icon strokes everywhere (lucide-react) */
+  svg.lucide {
+    stroke-width: 2.2;
+  }
 }
 
 @layer components {
+  /* ---- Cards ------------------------------------------------------------ */
+  .clay-card,
   .glass-card {
-    @apply bg-white/70 backdrop-blur-xl border border-violet-100/80 shadow-[0_6px_24px_rgb(124,58,237,0.08)] rounded-xl;
+    background: var(--clay-surface);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      6px 8px 18px rgba(124, 92, 250, 0.13),
+      inset -3px -4px 8px rgba(167, 139, 250, 0.14),
+      inset 3px 3px 8px rgba(255, 255, 255, 0.96);
   }
 
+  .clay-card-sm {
+    background: var(--clay-surface-solid);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow:
+      3px 5px 12px rgba(124, 92, 250, 0.1),
+      inset -2px -2px 5px rgba(167, 139, 250, 0.1),
+      inset 2px 2px 5px rgba(255, 255, 255, 0.95);
+  }
+
+  /* Top header bar */
   .glass-pill {
-    @apply bg-white/80 backdrop-blur-xl border border-violet-100/90 shadow-[0_6px_22px_rgb(124,58,237,0.09)];
+    background: var(--clay-surface);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow:
+      4px 6px 14px rgba(124, 92, 250, 0.11),
+      inset -2px -3px 6px rgba(167, 139, 250, 0.12),
+      inset 2px 2px 6px rgba(255, 255, 255, 0.95);
+  }
+
+  /* ---- Inputs ----------------------------------------------------------- */
+  .clay-input,
+  .glass-input {
+    background: #f6f2ff;
+    border-radius: 16px;
+    border: 1px solid rgba(167, 139, 250, 0.22);
+    color: var(--clay-text);
+    box-shadow:
+      inset 3px 4px 8px rgba(124, 92, 250, 0.11),
+      inset -2px -2px 6px rgba(255, 255, 255, 0.92);
+    transition:
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+
+  .clay-input:focus,
+  .clay-input:focus-within,
+  .glass-input:focus,
+  .glass-input:focus-within {
+    outline: none;
+    background: #ffffff;
+    box-shadow:
+      0 0 0 3px rgba(139, 99, 246, 0.22),
+      inset 2px 3px 6px rgba(124, 92, 250, 0.08);
   }
 
   .glass-input {
-    @apply w-full min-h-[38px] h-9 rounded-xl border border-violet-200/80 bg-white/85 px-3 py-1.5 text-xs sm:text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/30;
+    @apply w-full min-h-[38px] h-9 px-3 py-1.5 text-xs sm:text-sm placeholder-slate-400;
   }
 
+  /* ---- Buttons ---------------------------------------------------------- */
+  .clay-btn-primary,
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 min-h-[38px] h-9 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-violet-600/25 transition-all hover:from-violet-700 hover:to-purple-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
+    background: linear-gradient(135deg, #9a78ff 0%, #7c52f2 100%);
+    color: #ffffff;
+    border-radius: 18px;
+    box-shadow:
+      0 6px 14px rgba(124, 82, 242, 0.3),
+      inset 0 3px 5px rgba(255, 255, 255, 0.42),
+      inset 0 -3px 6px rgba(76, 29, 149, 0.24);
+    transition:
+      transform 150ms ease,
+      box-shadow 150ms ease;
   }
 
+  .clay-btn-primary:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #8d68fb 0%, #6f45ea 100%);
+  }
+
+  .clay-btn-primary:active:not(:disabled),
+  .btn-primary:active:not(:disabled) {
+    transform: scale(0.96);
+    box-shadow:
+      0 3px 8px rgba(124, 82, 242, 0.28),
+      inset 0 2px 4px rgba(255, 255, 255, 0.36),
+      inset 0 -2px 5px rgba(76, 29, 149, 0.24);
+  }
+
+  .clay-btn-soft,
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-1.5 min-h-[38px] h-9 rounded-xl border border-violet-200/80 bg-white/85 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 transition-all hover:bg-white hover:border-violet-300 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
+    background: #f4eeff;
+    color: #4c2fa0;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow:
+      3px 4px 10px rgba(124, 92, 250, 0.12),
+      inset -2px -2px 5px rgba(167, 139, 250, 0.14),
+      inset 2px 2px 5px rgba(255, 255, 255, 0.95);
+    transition:
+      transform 150ms ease,
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+
+  .clay-btn-soft:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
+    background: #ffffff;
+  }
+
+  .clay-btn-soft:active:not(:disabled),
+  .btn-secondary:active:not(:disabled) {
+    transform: scale(0.96);
+    box-shadow:
+      1px 2px 6px rgba(124, 92, 250, 0.12),
+      inset -1px -1px 4px rgba(167, 139, 250, 0.14),
+      inset 1px 1px 4px rgba(255, 255, 255, 0.95);
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 min-h-[38px] h-9 px-3 py-1.5 text-xs sm:text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 min-h-[38px] h-9 rounded-xl bg-rose-600 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-rose-600/20 transition-all hover:bg-rose-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer;
+    background: linear-gradient(135deg, #f77aa0 0%, #d93d6e 100%);
+    color: #ffffff;
+    border-radius: 18px;
+    box-shadow:
+      0 6px 14px rgba(217, 61, 110, 0.28),
+      inset 0 3px 5px rgba(255, 255, 255, 0.4),
+      inset 0 -3px 6px rgba(131, 24, 67, 0.22);
+    transition:
+      transform 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .btn-danger:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  /* ---- Pills & icon bubbles -------------------------------------------- */
+  .clay-pill {
+    border-radius: 9999px;
+    box-shadow:
+      2px 3px 8px rgba(124, 92, 250, 0.09),
+      inset 1px 1px 3px rgba(255, 255, 255, 0.85);
+  }
+
+  .clay-icon-bubble {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: 16px;
+    box-shadow:
+      3px 4px 10px rgba(124, 92, 250, 0.12),
+      inset 2px 2px 4px rgba(255, 255, 255, 0.78),
+      inset -2px -2px 4px rgba(124, 92, 250, 0.1);
   }
 
   .skeleton {
-    @apply bg-gradient-to-r from-violet-100/60 via-white/85 to-violet-100/60 bg-[length:200%_100%] animate-shimmer rounded-xl;
+    @apply bg-[length:200%_100%] animate-shimmer rounded-2xl;
+    background-image: linear-gradient(
+      90deg,
+      #ece4ff 0%,
+      #faf8ff 50%,
+      #ece4ff 100%
+    );
+  }
+}
+
+@layer utilities {
+  /* Semantic pastel tones (badge / alert / icon bubble fills) */
+  .tone-violet {
+    background-color: var(--tone-violet-bg);
+    color: var(--tone-violet-fg);
+  }
+  .tone-mint {
+    background-color: var(--tone-mint-bg);
+    color: var(--tone-mint-fg);
+  }
+  .tone-sky {
+    background-color: var(--tone-sky-bg);
+    color: var(--tone-sky-fg);
+  }
+  .tone-peach {
+    background-color: var(--tone-peach-bg);
+    color: var(--tone-peach-fg);
+  }
+  .tone-rose {
+    background-color: var(--tone-rose-bg);
+    color: var(--tone-rose-fg);
+  }
+
+  /* Soft clay surface for chips / toggles / list rows */
+  .clay-soft {
+    background-color: #ffffff;
+    box-shadow:
+      2px 3px 8px rgba(124, 92, 250, 0.1),
+      inset -1px -2px 4px rgba(167, 139, 250, 0.12),
+      inset 1px 1px 4px rgba(255, 255, 255, 0.95);
+  }
+
+  /* Selected chip / active nav item */
+  .clay-active {
+    background-image: linear-gradient(135deg, #9a78ff 0%, #7c52f2 100%);
+    box-shadow:
+      0 5px 12px rgba(124, 82, 242, 0.28),
+      inset 0 2px 4px rgba(255, 255, 255, 0.4),
+      inset 0 -2px 5px rgba(76, 29, 149, 0.22);
   }
 }
 
@@ -62,5 +286,13 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .clay-btn-primary:active,
+  .btn-primary:active,
+  .clay-btn-soft:active,
+  .btn-secondary:active,
+  .btn-danger:active {
+    transform: none !important;
   }
 }

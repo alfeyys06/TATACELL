@@ -250,7 +250,7 @@ function TransaksiEditForm({
               </div>
             </div>
 
-            <div className="rounded-lg bg-white/90 border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums text-[11px]">
+            <div className="rounded-lg bg-white clay-soft border border-rose-200/80 p-2.5 space-y-1 font-mono tabular-nums text-[11px]">
               <p className="font-sans text-[10px] font-bold uppercase tracking-wide text-slate-500">
                 Pratinjau Pemulihan Saldo:
               </p>
@@ -462,7 +462,7 @@ function TransaksiEditForm({
                       ? st === "LUNAS"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-amber-500 text-white border-amber-500"
-                      : "bg-white/80 text-slate-700 border-violet-200/80"
+                      : "bg-white clay-soft text-slate-700 border-violet-200/80"
                   }`}
                 >
                   {st}
@@ -1078,7 +1078,7 @@ export function KeuanganPage() {
                 <span className="font-bold text-slate-800 truncate">
                   {formatDateHeaderID(group.dateKey)}
                 </span>
-                <span className="px-1.5 py-0.5 rounded-full bg-white/85 border border-violet-200/70 font-mono tabular-nums text-[10px] font-semibold text-slate-600 shrink-0">
+                <span className="px-1.5 py-0.5 rounded-full bg-white clay-soft border border-violet-200/70 font-mono tabular-nums text-[10px] font-semibold text-slate-600 shrink-0">
                   {group.items.length} trx
                 </span>
               </div>

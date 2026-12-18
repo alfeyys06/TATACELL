@@ -257,8 +257,8 @@ function PayBonEditForm({ payment, customerName, onClose, onBusyChange }) {
                   onClick={() => setMetodeBayar(m)}
                   className={`h-9 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                     metodeBayar === m
-                      ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                      : "bg-white/80 text-slate-700 border-violet-200/80"
+                      ? "clay-active text-white border-violet-600"
+                      : "bg-white clay-soft text-slate-700 border-violet-200/80"
                   }`}
                 >
                   {m === "CASH" ? "Cash (Laci)" : "Saldo / Transfer"}

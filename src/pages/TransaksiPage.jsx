@@ -446,8 +446,8 @@ export function TransaksiPage() {
                   onClick={() => handleSelectService(chip)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold border transition-all cursor-pointer active:scale-[0.98] ${
                     namaLayanan === chip
-                      ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600 shadow-sm"
-                      : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                      ? "clay-active text-white border-violet-600"
+                      : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
                   }`}
                 >
                   {chip}
@@ -487,7 +487,7 @@ export function TransaksiPage() {
                   className={`text-left px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
                     arahMutasi === flow.id
                       ? "bg-violet-50 border-violet-500 ring-1 ring-violet-400/40"
-                      : "bg-white/75 border-violet-200/70 hover:bg-violet-50/40"
+                      : "bg-white clay-soft border-violet-200/70 hover:bg-violet-50/40"
                   }`}
                 >
                   <p className="text-[11px] font-bold text-slate-800 leading-tight">
@@ -576,7 +576,7 @@ export function TransaksiPage() {
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer font-mono tabular-nums transition-colors ${
                     numNominal === preset.value
                       ? "bg-violet-600 text-white border-violet-600"
-                      : "bg-white/80 border-violet-200/80 text-slate-700 hover:bg-violet-50"
+                      : "bg-white clay-soft border-violet-200/80 text-slate-700 hover:bg-violet-50"
                   }`}
                 >
                   {preset.label}
@@ -616,7 +616,7 @@ export function TransaksiPage() {
                 className={`h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
                   !hasFee
                     ? "bg-slate-800 text-white border-slate-800"
-                    : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                    : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
                 }`}
               >
                 Tidak Ada Fee
@@ -626,8 +626,8 @@ export function TransaksiPage() {
                 onClick={() => handleToggleFee(true)}
                 className={`h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
                   hasFee
-                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                    : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                    ? "clay-active text-white border-violet-600"
+                    : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
                 }`}
               >
                 Ada Fee
@@ -645,7 +645,7 @@ export function TransaksiPage() {
                       className={`h-8 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                         feeMode === m.id
                           ? "bg-violet-600 text-white border-violet-600"
-                          : "bg-white/85 text-slate-700 border-violet-200/80"
+                          : "bg-white clay-soft text-slate-700 border-violet-200/80"
                       }`}
                     >
                       {m.label}
@@ -728,7 +728,7 @@ export function TransaksiPage() {
                       ? st === "LUNAS"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-amber-500 text-white border-amber-500"
-                      : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-white"
+                      : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-white"
                   }`}
                 >
                   {st === "LUNAS" ? "Lunas (Tunai)" : "Bon (Piutang)"}
@@ -738,7 +738,7 @@ export function TransaksiPage() {
 
             {statusBayar === "BON" && (
               <div className="space-y-2.5 p-3 rounded-xl bg-amber-50/75 border border-amber-200 animate-fade-in-up">
-                <div className="flex items-start gap-2 rounded-lg bg-white/80 border border-amber-200/90 px-2.5 py-2 text-[11px] text-amber-900">
+                <div className="flex items-start gap-2 rounded-lg bg-white clay-soft border border-amber-200/90 px-2.5 py-2 text-[11px] text-amber-900">
                   <AlertTriangle
                     className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5"
                     aria-hidden="true"

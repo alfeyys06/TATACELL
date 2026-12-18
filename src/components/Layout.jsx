@@ -45,7 +45,7 @@ function SidebarNavButton({ item, isActive, onSelect }) {
       onClick={() => onSelect(item.id)}
       className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/50 ${
         isActive
-          ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-600/25"
+          ? "clay-active text-white"
           : "text-slate-600 hover:bg-violet-50/80 hover:text-violet-800"
       }`}
     >
@@ -73,7 +73,7 @@ function SidebarContent({
           <img
             src="/logo.png"
             alt="Logo Tata Cell"
-            className="w-8 h-8 rounded-xl object-cover shadow-sm border border-violet-100 shrink-0"
+            className="w-8 h-8 rounded-2xl object-cover clay-soft shrink-0"
           />
           <div className="min-w-0">
             <p className="text-sm font-bold tracking-tight text-slate-800 truncate">
@@ -131,7 +131,7 @@ function SidebarContent({
         <button
           type="button"
           onClick={onOpenQueue}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-white/80 border border-violet-100 text-slate-700 hover:bg-white cursor-pointer"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-white clay-soft border border-violet-100 text-slate-700 hover:bg-white cursor-pointer"
         >
           <span>Antrean Sync</span>
           <span
@@ -150,7 +150,7 @@ function SidebarContent({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-violet-200/80 bg-white/80 text-slate-600 hover:bg-violet-50 hover:text-violet-800 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-violet-200/80 bg-white clay-soft text-slate-600 hover:bg-violet-50 hover:text-violet-800 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Keluar (Logout)</span>
@@ -266,16 +266,6 @@ export function Layout({ children }) {
 
   return (
     <div className="relative min-h-screen overflow-x-clip">
-      {/* Subtle static pastel ambient blur orbs for light violet glass depth */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-      >
-        <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-violet-300/35 blur-3xl" />
-        <div className="absolute top-1/3 -right-24 w-80 h-80 rounded-full bg-purple-200/40 blur-3xl" />
-        <div className="absolute -bottom-20 left-1/3 w-96 h-96 rounded-full bg-indigo-200/30 blur-3xl" />
-      </div>
-
       <div className="lg:flex lg:min-h-screen">
         {/* Desktop Glass Sidebar */}
         <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-dvh p-3">
@@ -297,7 +287,7 @@ export function Layout({ children }) {
         <div className="flex-1 flex flex-col min-w-0">
           {/* Top Glass Header */}
           <header className="sticky top-0 z-30 px-3 pt-2 pb-1.5 lg:px-6 lg:pt-3">
-            <div className="glass-pill rounded-xl h-12 px-3 flex items-center justify-between gap-2">
+            <div className="glass-pill h-12 px-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 lg:hidden min-w-0">
                 <button
                   ref={menuButtonRef}
@@ -305,7 +295,7 @@ export function Layout({ children }) {
                   onClick={() => setMobileOpen(true)}
                   aria-label="Buka menu navigasi"
                   aria-expanded={mobileOpen}
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/85 border border-violet-200/80 text-slate-700 hover:bg-violet-50 hover:text-violet-700 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white clay-soft border border-violet-200/80 text-slate-700 hover:bg-violet-50 hover:text-violet-700 transition-colors cursor-pointer shrink-0"
                 >
                   <Menu className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -446,7 +436,7 @@ export function Layout({ children }) {
           <div className="lg:hidden" inert={!mobileOpen}>
             <div
               onClick={closeDrawer}
-              className={`fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm transition-opacity duration-200 ${
+              className={`fixed inset-0 z-50 bg-[#2E1E4A]/25 backdrop-blur-sm transition-opacity duration-200 ${
                 mobileOpen
                   ? "opacity-100 pointer-events-auto"
                   : "opacity-0 pointer-events-none"
@@ -462,7 +452,7 @@ export function Layout({ children }) {
                   : "-translate-x-full pointer-events-none"
               }`}
             >
-              <div className="glass-card bg-white/90 h-full min-h-0 flex flex-col p-3">
+              <div className="glass-card h-full min-h-0 flex flex-col p-3">
                 <SidebarContent
                   activeTab={activeTab}
                   onSelectTab={handleSelectTab}
@@ -527,7 +517,7 @@ export function Layout({ children }) {
                   className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                     !keepPengeluaranKas
                       ? "bg-rose-50/80 border-rose-400 ring-1 ring-rose-300"
-                      : "bg-white/80 border-violet-200/80 hover:bg-violet-50/50"
+                      : "bg-white clay-soft border-violet-200/80 hover:bg-violet-50/50"
                   }`}
                 >
                   <p className="text-xs font-bold text-slate-900">
@@ -546,7 +536,7 @@ export function Layout({ children }) {
                   className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                     keepPengeluaranKas
                       ? "bg-amber-50/85 border-amber-400 ring-1 ring-amber-300"
-                      : "bg-white/80 border-violet-200/80 hover:bg-violet-50/50"
+                      : "bg-white clay-soft border-violet-200/80 hover:bg-violet-50/50"
                   }`}
                 >
                   <p className="text-xs font-bold text-slate-900">

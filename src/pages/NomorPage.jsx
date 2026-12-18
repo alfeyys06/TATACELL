@@ -340,8 +340,8 @@ export function NomorPage() {
                     onClick={() => setJenisNomor(j)}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
                       jenisNomor === j
-                        ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-600"
-                        : "bg-white/80 text-slate-700 border-violet-200/80 hover:bg-violet-50"
+                        ? "clay-active text-white border-violet-600"
+                        : "bg-white clay-soft text-slate-700 border-violet-200/80 hover:bg-violet-50"
                     }`}
                   >
                     {j}
